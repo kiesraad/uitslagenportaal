@@ -47,8 +47,8 @@ stages:
       size: 22390
     - path: ../backend/pv_ocr/utils/vote_tables.py
       hash: md5
-      md5: de3fa1f5a2e9850cc0a3e124a1dcdbf5
-      size: 38368
+      md5: d8805abc5639fb56027be4c47cfbb108
+      size: 45997
     - path: data/orientations.json
       hash: md5
       md5: d8bd8a6f2f489e8d989e378709c16bd8
@@ -64,8 +64,8 @@ stages:
       size: 4005027
     - path: scripts/extract_crops.py
       hash: md5
-      md5: 07e052158ca692163dd4ec4de5f714ff
-      size: 17039
+      md5: 7e3ae691f5f3efa56d716009d4cf415a
+      size: 19340
     - path: scripts/ocr_models.py
       hash: md5
       md5: be8398a71b27a57d238fd2ad7bb05419
@@ -73,25 +73,24 @@ stages:
     params:
       params.yaml:
         extract_crops.blank: 0.2
-        jobs: 8
     outs:
     - path: data/crops
       hash: md5
-      md5: e30a4457dbd9935810998ef5156dc312.dir
-      size: 2551252186
-      nfiles: 291167
+      md5: 9cdd08153b7888be2a1929a0c73ef2f0.dir
+      size: 2410596138
+      nfiles: 279798
   split:
     cmd: python -m scripts.split data/crops data/split
     deps:
     - path: data/crops
       hash: md5
-      md5: e30a4457dbd9935810998ef5156dc312.dir
-      size: 2551252186
-      nfiles: 291167
+      md5: 9cdd08153b7888be2a1929a0c73ef2f0.dir
+      size: 2410596138
+      nfiles: 279798
     - path: scripts/split.py
       hash: md5
-      md5: a93833480de7fcb54ab529f46b27d283
-      size: 5282
+      md5: 8e60488b9e51e29b9db791d5c1890e4f
+      size: 5596
     params:
       params.yaml:
         split.blank: 0.05
@@ -102,8 +101,8 @@ stages:
     outs:
     - path: data/split
       hash: md5
-      md5: e5d3ca96453b54bd03d1859b8c00903e.dir
-      size: 45398466
+      md5: 8109b3eda1f17fa97dd7ccd36745664f.dir
+      size: 43706542
       nfiles: 3
   orientations:
     cmd: python -m scripts.determine_orientations data/testdata data/tocs.json 
@@ -134,9 +133,6 @@ stages:
       hash: md5
       md5: be8398a71b27a57d238fd2ad7bb05419
       size: 111
-    params:
-      params.yaml:
-        jobs: 8
     outs:
     - path: data/orientations.json
       hash: md5

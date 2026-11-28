@@ -122,6 +122,9 @@ def metrics(results: list[dict]) -> dict:
         "page_exact_match": mean([all(page) for page in page_results.values()]),
         "blank_exact_match": mean([result["correct"] for result in results if result["blank"]]),
         "written_exact_match": mean([result["correct"] for result in results if not result["blank"]]),
+        # Whether a reader tells nothing written from a written 0, as a corrigendum needs.
+        "blank_recall": mean([result["read_nothing"] for result in results if result["blank"]]),
+        "blank_precision": mean([result["blank"] for result in results if result["read_nothing"]]),
         "ece": sum(b["count"] * abs(b["accuracy"] - b["confidence"]) for b in calibration(results)) / len(results),
         "confusion_1_7": share(matrix, "1", "7"),
         "confusion_7_1": share(matrix, "7", "1"),
@@ -165,6 +168,7 @@ def read(rows: list[dict], crops: Path, reader) -> list[dict]:
                 {
                     **row,
                     "blank": row["blank"] == "True",
+                    "read_nothing": reading.digits == "",
                     "prediction": prediction,
                     "confidence": reading.confidence,
                     "correct": prediction == row["label"],

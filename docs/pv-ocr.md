@@ -125,7 +125,8 @@ directory. `docker compose exec ml dvc pull` fetches it, about 9 GB for the test
 backend, so changing those reruns it. `orientations` stores the rotation of each page `extract_crops` reads, found
 with Tesseract's orientation detection (`pv_ocr/utils/orientation.py`). That takes about a third of the time of
 `extract_crops`, and doesn't depend on the detectors in `vote_tables.py`, so changing those reruns only
-`extract_crops` and `split`. `ml/params.yaml` holds the params, such as `jobs`, the number of worker processes.
+`extract_crops` and `split`. `ml/params.yaml` holds the params, such as `jobs`, the number of worker processes; no
+stage depends on it, so changing it reruns nothing.
 
 Any change in `testdata/` reruns `toc`, also a new or replaced 510b, which it doesn't read. Where no PV changed,
 `dvc commit toc` records the new state without running it.

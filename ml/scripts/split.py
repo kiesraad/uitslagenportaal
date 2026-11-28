@@ -30,7 +30,8 @@ def stembureau(row: dict) -> tuple[PurePosixPath, str]:
 
 
 def select(rows: list[dict], blank_share: float, rng: random.Random) -> list[dict]:
-    """The saved crops whose label is what is written, and as many saved blank ones at random as `blank_share` of those.
+    """The saved crops whose label is what is written, and as many saved blank ones labelled 0 at random as
+    `blank_share` of those.
 
     A corrigendum is filled in only where a count changed, so only its changed crops are kept. Where its count did not
     change, or it has a single 510b, the first 510b may hold the correction already, so the original PV of that
@@ -49,6 +50,10 @@ def select(rows: list[dict], blank_share: float, rng: random.Random) -> list[dic
     kept = [row for row in kept if row["saved"] == "True"]
     written = [row for row in kept if row["blank"] != "True"]
     blank = [row for row in kept if row["blank"] == "True" and row["model"] not in CORRIGENDUM_MODELS]
+    # A blank field means 0; where the 510b says otherwise, the crop or the 510b is wrong.
+    if disagree := sum(row["label"] != "0" for row in blank):
+        logger.info("%d saved blank crops whose label is not 0 left out", disagree)
+        blank = [row for row in blank if row["label"] == "0"]
     wanted = round(blank_share * len(written))
     if len(blank) < wanted:
         logger.warning(

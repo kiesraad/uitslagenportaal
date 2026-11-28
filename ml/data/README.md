@@ -94,10 +94,12 @@ which holds the counts the gemeentelijk stembureau set; for a corrigendum (Na 14
 their footer, are labelled from the first 510b as that N 10 model, or left out where the N 10 PV is in `testdata/` too.
 `blank` says whether the area holds no writing. On N 10 and Na 31-2 Bijlage 1 a blank area means 0; a corrigendum
 leaves a count blank when it did not change, so a blank crop of a corrigendum says nothing about its label. For a
-corrigendum, `changed` says whether the count differs from the `_origineel`. A label can still differ from what is
-written, where the PV and the 510b disagree: with centrale stemopneming (N 10-2) the gemeentelijk stembureau counts
-the votes again, and the 510b holds its count. A crop covers its row or field, and a third of its height below it, as
-many write on the bottom line; part of a neighbouring number can show at the top or bottom.
+corrigendum, `changed` says whether the count differs from the `_origineel`. `text` is what a reader should read:
+`""` for a blank crop, else the label, also where 0 is written as a dash, so a reader learns to tell nothing written
+from a written 0. A label can still differ from what is written, where the PV and the 510b disagree: with centrale
+stemopneming (N 10-2) the gemeentelijk stembureau counts the votes again, and the 510b holds its count. A crop covers
+its row or field, and a third of its height below it, as many write on the bottom line; part of a neighbouring number
+can show at the top or bottom.
 
 `crops.csv` lists every crop found, but only the ones with `saved` true are on disk, as many would go unused: the
 changed crops of a corrigendum, the written crops of the other models, and a share of their blank ones, `extract_crops.blank`
@@ -105,9 +107,10 @@ in `params.yaml`, chosen by a hash of the path so a rerun saves the same ones. I
 `split.blank`. The unsaved rows stay in the CSV, as `split` needs them.
 
 Pages where the fields cannot be placed reliably are skipped, and a PV where many counts that are not 0 come out blank is
-left out: it was matched to the wrong stembureau, or holds pages of another model. Both are logged. Crops stop at the
-"Bijlage voor een experiment met een nieuw stembiljet" (Noordoostpolder), whose layout differs. For a trial run on a
-few PVs, with each page drawn with its areas:
+left out: it was matched to the wrong stembureau, or holds pages of another model. A table found only as its header
+row is left out too. All three are logged, and so is a table whose right border was estimated rather than found. Crops
+stop at the "Bijlage voor een experiment met een nieuw stembiljet" (Noordoostpolder), whose layout differs. For a trial
+run on a few PVs, with each page drawn with its areas:
 
 ```bash
 docker compose exec ml python -m scripts.extract_crops data/testdata data/tocs.json data/orientations.json /tmp/crops \
@@ -125,7 +128,8 @@ uv run ml/scripts/browse_crops.py --all             # with the crops left out of
 uv run ml/scripts/browse_crops.py --export-tags tagged.csv
 ```
 
-The dataset is kept between starts; after `extract_crops` has run again, `--reload` loads the crops it saved.
+The dataset is kept between starts; after `extract_crops` has run again, `--reload` loads the crops it saved. To browse
+another set of crops, such as a trial run, give it a dataset of its own with `--name`, so the tags of `crops` stay.
 
 Once `split` has run, each crop has a `split` field, `train`, `validate` or `test`, or empty when `split` left it out,
 and each split has a saved view of that name, kept in step on every start, so these names can't hold a selection.
@@ -146,7 +150,8 @@ uv run ml/scripts/browse_crops.py --view test-check --split test --written --tak
 
 The `split` stage writes `train.csv`, `validate.csv` and `test.csv`, listing crops as `crops.csv` does, in the shares
 of `params.yaml`. It splits by gemeente, so no handwriting is in two splits, and puts each model in every split. Half
-the crops are blank, nearly all 0, so only `split.blank` of them is kept, as a share of the written crops.
+the crops are blank, nearly all 0, so only `split.blank` of them is kept, as a share of the written crops. A blank crop
+whose label isn't 0 is left out: the PV and the 510b disagree, or the area was placed wrong.
 
 A corrigendum is filled in only where a count changed, and its other fields may well be empty or show stray marks
 `blank` misses, so only its `changed` crops are kept; with a single 510b none are. Where a count changed, the
@@ -175,8 +180,9 @@ as 0, which is what a blank area means outside the corrigenda.
 
 The scores are `exact_match`, the share of numbers read right, also for the blank and written crops apart;
 `page_exact_match`, the share of pages with every number of the split right, which holds only a few of their blank
-crops; `digit_error_rate`, `confusion_1_7` and `confusion_7_1` from the confusion matrix of the written crops; and
-`ece`, the expected calibration error. Compare readers on `macro`, the unweighted mean over the models: the pooled
-scores lean towards the models with most numbers per page, such as Na 31-2 Bijlage 1. A model with fewer crops in the
-sample than `evaluate.macro-min-crops` is scored, but left out of `macro`; `models` says how many count. The same scores, files and a heatmap of
-each confusion matrix are logged to MLflow, in the experiment `number-readers`.
+crops; `digit_error_rate`, `confusion_1_7` and `confusion_7_1` from the confusion matrix of the written crops; `ece`,
+the expected calibration error; `blank_recall`, the share of blank crops read as nothing; and `blank_precision`, the
+share of readings of nothing that were blank. Compare readers on `macro`, the unweighted mean over the models: the
+pooled scores lean towards the models with most numbers per page, such as Na 31-2 Bijlage 1. A model with fewer crops
+in the sample than `evaluate.macro-min-crops` is scored, but left out of `macro`; `models` says how many count. The
+same scores, files and a heatmap of each confusion matrix are logged to MLflow, in the experiment `number-readers`.

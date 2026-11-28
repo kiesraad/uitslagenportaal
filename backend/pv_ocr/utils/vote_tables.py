@@ -31,6 +31,13 @@ type Box = tuple[int, int, int, int]  # x, y, width, height
 MAX_SKEW = 2.0  # degrees; more is a misreading of a short anchor, not a skewed scan
 BLACK = 120  # below this a label box is black, above it gray
 MAX_ROW = 0.045  # of the page height; candidate rows are about 0.025–0.03
+INK_LEVEL = 190  # below this a pixel of a vote area is ink
+# Below this a pixel can be part of a ruled line: printed lines are often lighter than ink, and faint ones would
+# otherwise break up into dashes.
+LINE_LEVEL = 205
+# Outside a crop is paper: OpenCV otherwise opens as if ink went on, and a stroke touching the edge would pass for a
+# longer line.
+PAPER = {"borderType": cv2.BORDER_CONSTANT, "borderValue": 0}
 
 
 def runs(flags: np.ndarray) -> list[tuple[int, int]]:
@@ -86,14 +93,19 @@ def split_merged_rows(table: list[Box]) -> list[Box]:
     return rows
 
 
+class Detection(NamedTuple):
+    page: np.ndarray  # deskewed
+    tables: list[list[Box]]  # vote areas, as columns top to bottom, left to right
+    estimated: int  # tables whose right border was estimated rather than found
+
+
 class VoteAreaDetector(ABC):
     """Finds the anchors of a layout, turns the page straight on them, and lays out the vote areas from them."""
 
-    def detect(self, gray: np.ndarray) -> tuple[np.ndarray, list[list[Box]]]:
-        """The deskewed page and its vote areas, as columns top to bottom, left to right."""
+    def detect(self, gray: np.ndarray) -> Detection:
         anchors = self.anchors(gray)
         if not anchors:
-            return gray, []
+            return Detection(gray, [], 0)
         # Even one degree of skew shifts a vote area by much of a digit over the height of a table.
         skew = self.skew(gray, max(anchors, key=lambda anchor: anchor[3]))
         if 0.05 < abs(skew) <= MAX_SKEW:
@@ -101,8 +113,8 @@ class VoteAreaDetector(ABC):
             anchors = self.anchors(gray)
         # A row taller than any candidate row means rows were missed from there on; the rows above it keep their
         # numbers, those below would get the wrong ones.
-        tables = []
-        for table in self.vote_areas(gray, anchors):
+        tables, estimated = [], 0
+        for table, guessed in self.vote_areas(gray, anchors):
             # A filled header row above the candidates ("Stemmen" in white on black) is not one of them.
             while (
                 table
@@ -114,14 +126,16 @@ class VoteAreaDetector(ABC):
             tall = [i for i, (_, _, _, h) in enumerate(table) if h > MAX_ROW * gray.shape[0]]
             if table := table[: tall[0]] if tall else table:
                 tables.append(table)
-        return gray, tables
+                estimated += guessed
+        return Detection(gray, tables, estimated)
 
     @abstractmethod
     def anchors(self, gray: np.ndarray) -> list[Box]:
         """What the layout hangs on, left to right."""
 
     @abstractmethod
-    def vote_areas(self, gray: np.ndarray, anchors: list[Box]) -> list[list[Box]]: ...
+    def vote_areas(self, gray: np.ndarray, anchors: list[Box]) -> list[tuple[list[Box], bool]]:
+        """Each table's vote areas, and whether its right border was estimated."""
 
     def skew(self, gray: np.ndarray, band: Box) -> float:
         """Skew from the left edge of a solid band: the first dark run at least half the band wide on each line."""
@@ -185,40 +199,56 @@ class GrayColumnDetector(VoteAreaDetector):
         sides = [gray[y : y + bh, max(0, x - 8) : x - 3], gray[y : y + bh, x + bw + 3 : x + bw + 8]]
         return all(side.size and np.median(side) > BLACK for side in sides)
 
-    def vote_areas(self, gray: np.ndarray, anchors: list[Box]) -> list[list[Box]]:
+    def vote_areas(self, gray: np.ndarray, anchors: list[Box]) -> list[tuple[list[Box], bool]]:
         binary = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)[1]
         w = gray.shape[1]
         tables = []
         prev_right = 0
-        for band in anchors:
+        for band, next_band in zip(anchors, [*anchors[1:], None]):
             x, top, bw, bh = band
             bottom, votes_left = top + bh, x + bw
-            # The solid right border is darker than the dotted lines between digits.
-            # Stay off the page margin, where a scan can have a dark edge.
-            right = self.darkest_vertical_line(
-                gray, top, bottom, votes_left + int(1.8 * bw), min(votes_left + int(4.5 * bw), int(0.97 * w))
-            ) or votes_left + int(self.VOTES_WIDTH * bw)
             # The left border is the last solid vertical line left of the name column.
             search_from = max(prev_right + bw // 2, x - int(0.4 * w))
             left = self.last_solid_vertical_line(binary, top, bottom, search_from, x - bw // 2)
-            if left is None or x - left < 3 * bw:
+            found_left = left is not None and x - left >= 3 * bw
+            if not found_left:
                 left = max(search_from, x - int(0.28 * w))
+            # Stay off the page margin, where a scan can have a dark edge, and off the next table's left border, which
+            # can be darker than this one's right border; the tables share a layout, so their name columns are about
+            # as wide. An estimated left border cut off at the edge of the search gives no name column to go by.
+            clipped = not found_left and left == search_from
+            x0, x1 = votes_left + int(1.8 * bw), min(votes_left + int(4.5 * bw), int(0.97 * w))
+            cap = next_band[0] - (x - left) - bw // 4 if next_band and not clipped else x1
+            right = self.right_border(gray, y0=top, y1=bottom, x0=x0, cap=min(cap, x1), x1=x1, box=bw // 3)
+            estimated = right is None
+            if estimated:
+                right = votes_left + int(self.VOTES_WIDTH * bw)
             prev_right = right
             rows = self.rows_from_numbers(gray, band) or self.rows_from_lines(
                 gray, top, bottom, left + bw // 4, x - bw // 4
             )
-            tables.append([(votes_left, a, right - votes_left, b - a) for a, b in pairwise(rows)])
+            tables.append(([(votes_left, a, right - votes_left, b - a) for a, b in pairwise(rows)], estimated))
         return tables
 
     @staticmethod
-    def darkest_vertical_line(gray: np.ndarray, y0: int, y1: int, x0: int, x1: int, max_median=225) -> int | None:
-        """The x in [x0, x1) with the darkest median over [y0, y1), if dark enough. The table borders are thin gray
-        lines that stand out in the median, not after binarisation."""
+    def right_border(
+        gray: np.ndarray, y0: int, y1: int, x0: int, cap: int, x1: int, box: int, max_median=225
+    ) -> int | None:
+        """The x in [x0, x1) with the darkest median over [y0, y1), if dark enough, preferring one before the cap. The
+        table borders are thin gray lines that stand out in the median, not after binarisation, and the solid right
+        border is darker than the dotted lines between digits.
+
+        An estimated left border can put the cap too early. A cap at or before x0 is ignored. One just before the
+        border gives a digit-box line: a darker line less than `box` further on is the border, past the cap, where
+        the next table's left border lies further away."""
         x0, x1 = max(0, x0), min(gray.shape[1], x1)
         if x1 <= x0:
             return None
         profile = np.median(gray[y0:y1, x0:x1], axis=0)
-        best = int(np.argmin(profile))
+        darkest = int(np.argmin(profile))
+        best = int(np.argmin(profile[: cap - x0])) if cap > x0 else darkest
+        if 0 < darkest - best < box:
+            best = darkest
         return x0 + best if profile[best] <= max_median else None
 
     @staticmethod
@@ -243,9 +273,16 @@ class GrayColumnDetector(VoteAreaDetector):
         best: list[float] = []
         for contrast in self.NUMBER_CONTRASTS:
             ink = (deviation > contrast).sum(axis=1) > 1
-            centres = [band[1] + (a + b) / 2 for a, b in runs(ink) if b - a >= min_height]
+            numbers = [(a, b) for a, b in runs(ink) if b - a >= min_height]
+            centres = [band[1] + (a + b) / 2 for a, b in numbers]
             gaps = np.diff(centres)
-            if len(centres) > len(best) and (not len(gaps) or gaps.max() <= 1.5 * gaps.min()):
+            # A run is a number, or a shaded row with its number; one taller than a row is the speckle of a halftone
+            # column merging numbers.
+            if (
+                len(centres) > len(best)
+                and (not len(gaps) or gaps.max() <= 1.5 * gaps.min())
+                and max(b - a for a, b in numbers) <= 1.2 * (gaps.mean() if len(gaps) else band[3])
+            ):
                 best = centres
         if not best:
             return None
@@ -272,8 +309,11 @@ class GrayColumnDetector(VoteAreaDetector):
             return float((np.abs(inner[:, None] - lines[None, :]).min(axis=1) < tolerance).mean())
 
         # A divisor of the row count matches everywhere too, a multiple only half: take the largest n that matches.
+        # Where no split matches most lines, the lines are not row separators.
         ratios = {n: match_ratio(n) for n in range(2, max(2, int(height / (0.012 * gray.shape[0]))) + 1)}
         best = max(ratios.values())
+        if best < 0.5:
+            return [top, bottom]
         n = max(k for k, ratio in ratios.items() if ratio >= min(0.9, best - 0.05))
         pitch = height / n
 
@@ -385,7 +425,7 @@ class BorderedTableDetector(VoteAreaDetector):
                 xs.append(lx + dark.mean())
         return fit_skew(ys, xs)
 
-    def vote_areas(self, gray: np.ndarray, anchors: list[Box]) -> list[list[Box]]:
+    def vote_areas(self, gray: np.ndarray, anchors: list[Box]) -> list[tuple[list[Box], bool]]:
         tables = []
         for x, y, w, h in anchors:
             # Horizontal lines run across most of the boxes; their centres bound the rows.
@@ -408,7 +448,7 @@ class BorderedTableDetector(VoteAreaDetector):
             if not rows:
                 rows = self.rows_from_number_column(gray, x)
             if rows:
-                tables.append([(x, a, w, b - a) for a, b in rows])
+                tables.append(([(x, a, w, b - a) for a, b in rows], False))
         return tables
 
     @staticmethod
@@ -715,29 +755,129 @@ def in_order(candidates: list[tuple[str, Line]], fields: list[str]) -> list[tupl
     return [candidates[i] for i in max(best, key=len, default=[])]
 
 
-def is_blank(crop: np.ndarray) -> bool:
-    """Whether a vote area holds no writing: hardly any ink once the ruled lines are taken out. Ruled lines are thin,
-    possibly dotted, and cross the whole area, as the area is cut from a table; a written 1 never quite does."""
-    h, w = crop.shape
-    ink = (crop < 190).astype(np.uint8)
-    # Outside the crop is paper: OpenCV otherwise erodes as if ink went on, so a 1 touching the edge would pass.
-    paper = {"borderType": cv2.BORDER_CONSTANT, "borderValue": 0}
-    across = cv2.morphologyEx(
-        cv2.morphologyEx(ink, cv2.MORPH_CLOSE, kernel(9, 1)), cv2.MORPH_OPEN, kernel(0.6 * w, 1), **paper
+def stroke_shape(ink: np.ndarray, x: int, max_width: int) -> tuple[float, float]:
+    """The spread of the vertical stroke through column x, the larger standard deviation of its two edges, and its
+    median width. Rows where the stroke is not inked, or where it runs into a horizontal line and is more than
+    `max_width` + 8 wide, are left out."""
+    lefts, rights = [], []
+    for row in ink:
+        if not row[x]:
+            continue
+        left, right = x, x
+        while left > 0 and row[left - 1]:
+            left -= 1
+        while right < len(row) - 1 and row[right + 1]:
+            right += 1
+        if right - left < max_width + 8:
+            lefts.append(left)
+            rights.append(right)
+    if not lefts:
+        return 0.0, 0.0
+    return max(np.std(lefts), np.std(rights)), float(np.median(np.subtract(rights, lefts))) + 1
+
+
+def on_grid(x: float, centres: list[float], min_pitch: float, inner: tuple[float, float]) -> bool:
+    """Whether x lies a whole number of pitches from other centres, as a line of a row of digit boxes does: from two
+    between `inner`, or three in all. The border at a side edge counts only in a longer row, as two 1s of a number can
+    be as far from it as from each other.
+
+    The pitch is the median gap of at least `min_pitch` between the centres; a 1 written in a box lies off it. A 1
+    written against a line of its box is near the pitch, but no line has another this close."""
+    gaps = [gap for gap in np.diff(sorted(centres)) if gap >= min_pitch]
+    if not gaps:
+        return False
+    pitch = float(np.median(gaps))
+    if any(0 < abs(c - x) < pitch / 3 for c in centres):
+        return False
+    tolerance = max(3.0, 0.1 * pitch)
+    on_pitch = [c for c in centres if c != x and abs(abs(c - x) - pitch * round(abs(c - x) / pitch)) <= tolerance]
+    return len([c for c in on_pitch if inner[0] <= c < inner[1]]) >= 2 or len(on_pitch) >= 3
+
+
+def vertical_runs(mask: np.ndarray, length: float) -> np.ndarray:
+    """The vertical runs of the mask at least `length` long, with the gaps of a dotted line closed first."""
+    return cv2.morphologyEx(
+        cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel(1, 9)), cv2.MORPH_OPEN, kernel(1, length), **PAPER
     )
-    down = cv2.morphologyEx(
-        cv2.morphologyEx(ink, cv2.MORPH_CLOSE, kernel(1, 9)), cv2.MORPH_OPEN, kernel(1, 0.97 * h), **paper
+
+
+def vertical_lines(
+    crop: np.ndarray, marks: np.ndarray, ruled: list[tuple[int, int]], margins: tuple[int, int]
+) -> list[Box]:
+    """The vertical ruled lines in a vote area. They are straight, but so is many a 1, so a line is also told by
+    where it is or how it looks."""
+    h, w = crop.shape
+    strokes = []
+    for x, y, bw, bh in components(vertical_runs(marks, 0.6 * h)):
+        spread, width = stroke_shape(marks[y : y + bh], x + bw // 2, bw)
+        # Leave out strokes wavering as handwriting does.
+        if spread <= 1.4:
+            strokes.append((x, y, bw, bh, spread, width))
+    centres = [x + bw / 2 for x, _, bw, *_ in strokes]
+
+    def on_ruled_line(row: int) -> bool:
+        return any(top - 1 <= row <= bottom + 1 for top, bottom in ruled)
+
+    def is_line(x: int, y: int, bw: int, bh: int, spread: float, width: float) -> bool:
+        # Crossing the area: a line if thin, or ruler-straight, as a 1 hardly ever is.
+        if bh >= 0.97 * h and (width <= 3 or spread <= 0.7):
+            return True
+        # On the pitch of a row of digit boxes; a 1 is written inside a box.
+        if on_grid(x + bw / 2, centres, 0.15 * w, inner=(margins[0], w - margins[1])):
+            return True
+        # Ending on ruled lines inside the area, as a grid lower than the area does. A 1 that nearly touches both lines
+        # of its box is joined to them as well, but it is dark, where those grid lines are faint.
+        return on_ruled_line(y) and on_ruled_line(y + bh) and np.median(crop[y : y + bh, x : x + bw]) >= 150
+
+    return [(x, y, bw, bh) for x, y, bw, bh, *shape in strokes if is_line(x, y, bw, bh, *shape)]
+
+
+def is_blank(crop: np.ndarray) -> bool:
+    """Whether a vote area holds no writing: hardly any ink once the ruled lines, specks and the strokes of the number
+    above are taken out. Ruled lines are straight, possibly dotted, and cross the area or the grid of digit boxes in
+    it."""
+    h, w = crop.shape
+    # Leave out the side edges, which cut through lines and the shading of a column next to the area. The last digit is
+    # written against the right edge, so less is left out there.
+    ml, mr = max(4, round(0.06 * w)), max(4, round(0.03 * w))
+    if w <= ml + mr:
+        return True
+    # On grey or stippled paper the levels follow the paper down, so the paper is neither ink nor a ruled line.
+    paper_level = float(np.median(crop))
+    ink = (crop < min(INK_LEVEL, paper_level - 60)).astype(np.uint8)
+    marks = (crop < min(LINE_LEVEL, paper_level - 45)).astype(np.uint8)
+    # On stippled or grey paper, where a quarter of the area is darker than white, the dots close into runs that pass
+    # for ruled lines, and taking those out would take the writing across them too; there specks of 6 px or less are
+    # left out of the line search. On white paper, dots that small are those of a dotted printed line.
+    if np.percentile(crop, 25) < 235:
+        _, labels, stats, _ = cv2.connectedComponentsWithStats(marks, connectivity=8)
+        marks[np.isin(labels, np.flatnonzero(stats[:, cv2.CC_STAT_AREA] <= 6))] = 0
+    # Widened by a pixel up and down, a line that drifts across rows still fills one.
+    across = cv2.morphologyEx(
+        cv2.dilate(cv2.morphologyEx(marks, cv2.MORPH_CLOSE, kernel(9, 1)), kernel(1, 3)),
+        cv2.MORPH_OPEN,
+        kernel(0.6 * w, 1),
+        **PAPER,
     )
     lines = np.zeros_like(ink)
+    ruled = []
     for x, y, bw, bh in components(across):
         if bh <= 12:
             lines[y : y + bh, x : x + bw] = 1
-    for x, y, bw, bh in components(down):
-        if bw <= 12:
-            lines[y : y + bh, x : x + bw] = 1
+            ruled.append((y, y + bh))
+    for x, y, bw, bh in vertical_lines(crop, marks, ruled, (ml, mr)):
+        lines[y : y + bh, x : x + bw] = 1
     ink[cv2.dilate(lines, kernel(3, 3)) > 0] = 0
-    # Leave out specks, and the edges, which cut through lines and the shading of a column next to the area. The last
-    # digit is written against the right edge, so less is left out there.
-    my, ml, mr = max(4, round(0.06 * h)), max(4, round(0.06 * w)), max(4, round(0.03 * w))
-    ink = cv2.morphologyEx(ink, cv2.MORPH_OPEN, kernel(2, 2))[my:-my, ml:-mr]
-    return ink.mean() < 0.004
+    ink = cv2.morphologyEx(ink, cv2.MORPH_OPEN, kernel(2, 2))[:, ml : w - mr]
+    # Join the pieces of a faint stroke, then leave out specks and pieces at most 3 px across: the remains of a faint,
+    # broken ruled line, but also a stroke written that thin. Many write on the bottom line of a row, so a number runs
+    # into the row below but its own row keeps most of it; a piece starting at the top that reaches little further is
+    # the number above.
+    pieces = cv2.connectedComponentsWithStats(cv2.morphologyEx(ink, cv2.MORPH_CLOSE, kernel(0.05 * h, 0.05 * h)))[2]
+    top_band = 0.2 * h
+    written = sum(
+        area
+        for _, y, pw, ph, area in pieces[1:]
+        if min(pw, ph) > 3 and (y >= top_band or y + ph - top_band >= 0.25 * h)
+    )
+    return written < 0.006 * h * h
