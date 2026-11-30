@@ -38,6 +38,8 @@ LINE_LEVEL = 205
 # Outside a crop is paper: OpenCV otherwise opens as if ink went on, and a stroke touching the edge would pass for a
 # longer line.
 PAPER = {"borderType": cv2.BORDER_CONSTANT, "borderValue": 0}
+# Above this the median of an area is paper, not a gray column.
+PAPER_LEVEL = 230
 
 
 def runs(flags: np.ndarray) -> list[tuple[int, int]]:
@@ -213,12 +215,27 @@ class GrayColumnDetector(VoteAreaDetector):
             found_left = left is not None and x - left >= 3 * bw
             if not found_left:
                 left = max(search_from, x - int(0.28 * w))
-            # Stay off the page margin, where a scan can have a dark edge, and off the next table's left border, which
-            # can be darker than this one's right border; the tables share a layout, so their name columns are about
-            # as wide. An estimated left border cut off at the edge of the search gives no name column to go by.
+            # An estimated left border cut off at the edge of the search gives no name column to go by.
             clipped = not found_left and left == search_from
+            # Stay off the page margin, where a scan can have a dark edge.
             x0, x1 = votes_left + int(1.8 * bw), min(votes_left + int(4.5 * bw), int(0.97 * w))
-            cap = next_band[0] - (x - left) - bw // 4 if next_band and not clipped else x1
+            # Stop before the next table's left border, which can be darker than this one's right border:
+            # - after a gap, it is the last solid line before the next name column, where row lines start;
+            # - else the tables share a layout, so it lies a name column as wide as this one's before the next band;
+            # - without a next table, or a name column to go by, the search runs to x1.
+            cap = x1
+            if next_band:
+                nx, ntop, nbw, nbh = next_band
+                next_left = self.last_solid_vertical_line(binary, ntop, ntop + nbh, votes_left + bw, nx - nbw // 2)
+                if (
+                    next_left is not None
+                    and nx - next_left >= 3 * nbw
+                    and self.row_lines(gray, ntop, ntop + nbh, next_left - 4 - bw // 3, next_left - 4) < 3
+                    and self.row_lines(gray, ntop, ntop + nbh, next_left + 8, next_left + 8 + bw // 3) >= 3
+                ):
+                    cap = next_left - bw // 4
+                elif not clipped:
+                    cap = nx - (x - left) - bw // 4
             right = self.right_border(gray, y0=top, y1=bottom, x0=x0, cap=min(cap, x1), x1=x1, box=bw // 3)
             estimated = right is None
             if estimated:
@@ -229,6 +246,13 @@ class GrayColumnDetector(VoteAreaDetector):
             )
             tables.append(([(votes_left, a, right - votes_left, b - a) for a, b in pairwise(rows)], estimated))
         return tables
+
+    @staticmethod
+    def row_lines(gray: np.ndarray, y0: int, y1: int, x0: int, x1: int) -> int:
+        """The number of lines across [x0, x1) in [y0, y1): rows darker than the paper around them. Row lines can be
+        fainter than any fixed level, and a vertical line in the strip darkens every row a little."""
+        profile = np.median(gray[y0:y1, x0:x1], axis=1)
+        return len(runs(profile < np.median(profile) - 8))
 
     @staticmethod
     def right_border(
@@ -410,6 +434,41 @@ class BorderedTableDetector(VoteAreaDetector):
         anchors = [a for a in anchors if not any(printed(a, b) for b in anchors)]
         return [a for a in anchors if not any(below(a, b) for b in anchors)]
 
+    def from_number_column(self, gray: np.ndarray, anchor: Box, bands: list[Box], lines: list[Box]) -> Box:
+        """The digit boxes, moved to start at the gray column where that ends one box before them. The first box has
+        only the column's edge on its left, so the four boxes `anchors` takes from the right are the last three and the
+        gap before the next table, up to its left border. Where a gray column fills that box instead, it is one of its
+        own, such as a printed original count."""
+        x, y, w, h = anchor
+        box = w / self.DIGIT_BOXES
+        for bx, by, bw, bh in bands:
+            start = bx + bw
+            gap = x - start
+            if (
+                abs(gap - box) <= self.SIMILAR_WIDTH * box
+                and min(y + h, by + bh) - max(y, by) > h / 2
+                and np.median(gray[y : y + h, start + 3 : x - 3]) >= PAPER_LEVEL
+            ):
+                # The table's own right border is the last line before the one that ends the anchor.
+                ends = [
+                    lx + lw
+                    for lx, ly, lw, lh in lines
+                    if x + box / 2 < lx + lw < x + w - box / 2 and min(y + h, ly + lh) - max(y, ly) > h / 2
+                ]
+                if ends:
+                    return (start, y, max(ends) - start, h)
+        return anchor
+
+    def distinct(self, anchors: list[Box]) -> list[Box]:
+        """The anchors less any on the same boxes as an earlier one, as two runs that went on past the table into
+        different lines can give once moved."""
+        kept: list[Box] = []
+        for x, y, w, h in anchors:
+            box = w / self.DIGIT_BOXES
+            if not any(abs(x - kx) < box / 2 and abs(x + w - kx - kw) < box / 2 for kx, _, kw, _ in kept):
+                kept.append((x, y, w, h))
+        return kept
+
     def skew(self, gray: np.ndarray, area: Box) -> float:
         """Skew from the rightmost vertical line of the digit boxes; the leftmost can be the edge of a shaded column,
         which `vertical_lines` gives as upright."""
@@ -426,6 +485,9 @@ class BorderedTableDetector(VoteAreaDetector):
         return fit_skew(ys, xs)
 
     def vote_areas(self, gray: np.ndarray, anchors: list[Box]) -> list[tuple[list[Box], bool]]:
+        if anchors:
+            lines, bands = self.vertical_lines(gray), GrayColumnDetector().anchors(gray)
+            anchors = self.distinct(sorted(self.from_number_column(gray, anchor, bands, lines) for anchor in anchors))
         tables = []
         for x, y, w, h in anchors:
             # Horizontal lines run across most of the boxes; their centres bound the rows.

@@ -197,6 +197,85 @@ def test_bordered_table_detector_measures_the_skew_next_to_a_gray_column(degrees
     assert detector.skew(page, detector.anchors(page)[0]) == pytest.approx(degrees, abs=0.05)
 
 
+def draw_dotted_lines(page: np.ndarray, xs: list[int], top: int, rows: int):
+    for x in xs:
+        for y in range(top, top + rows * ROW, 10):
+            page[y : y + 3, x : x + 3] = 0
+
+
+def tables_with_a_gap() -> np.ndarray:
+    """Two tables of name, gray column and four digit boxes, the first box with only the column's edge on its left. A
+    box-wide gap follows the left table, whose right border is lighter than the right table's left border and whose
+    name column is narrower."""
+    page = blank_page()
+    for name, column, border in ((150, 700, 1020), (1080, 1680, 2000)):
+        draw_bordered_table(page, [name, column, border], 600, 25)
+        page[600 : 600 + 25 * ROW, column : column + 80] = 170
+        draw_dotted_lines(page, [column + 140, column + 200, column + 260], 600, 25)
+    page[600 : 600 + 25 * ROW, 1020:1023] = 120
+    return page
+
+
+def test_bordered_table_detector_ends_the_boxes_at_the_tables_own_border():
+    tables = BorderedTableDetector().detect(tables_with_a_gap()).tables
+
+    assert [len(table) for table in tables] == [25, 25]
+    assert [(x, x + w) for x, _, w, _ in (table[0] for table in tables)] == [
+        (pytest.approx(780, abs=2), pytest.approx(1023, abs=2)),
+        (pytest.approx(1760, abs=2), pytest.approx(2003, abs=2)),
+    ]
+
+
+def test_bordered_table_detector_keeps_one_table_of_two_runs_on_the_same_boxes():
+    # Both runs take the gap as a box; one goes on to the next table's border, the other to a line further on and down
+    # to a subtotal row. Moved, they are the same boxes.
+    page = tables_with_a_gap()
+    anchors = [(840, 600, 243, 25 * ROW), (840, 600, 263, 27 * ROW)]
+
+    tables = BorderedTableDetector().vote_areas(page, anchors)
+
+    assert len(tables) == 1
+    assert tables[0][0][0][0] == pytest.approx(780, abs=2)
+
+
+def test_bordered_table_detector_keeps_the_boxes_of_a_gray_column_at_another_height():
+    page = tables_with_a_gap()
+    detector = BorderedTableDetector()
+    anchor = (840, 600, 243, 25 * ROW)
+    # A gray column ending a box before the boxes, but below the table.
+    band = (700, 600 + 30 * ROW, 80, 25 * ROW)
+
+    assert detector.from_number_column(page, anchor, [band], detector.vertical_lines(page)) == anchor
+
+
+def test_bordered_table_detector_keeps_boxes_right_after_the_gray_column():
+    page = blank_page()
+    draw_bordered_table(page, [150, 700, 1080], 600, 25)
+    page[600 : 600 + 25 * ROW, 700:840] = 170
+    draw_dotted_lines(page, [900, 960, 1020], 600, 25)
+
+    tables = BorderedTableDetector().detect(page).tables
+
+    assert [len(table) for table in tables] == [25]
+    x, _, w, _ = tables[0][0]
+    assert x == pytest.approx(840, abs=2)
+    assert x + w == pytest.approx(1083, abs=2)
+
+
+def test_bordered_table_detector_keeps_a_narrow_original_column_out_of_the_boxes():
+    page = blank_page()
+    draw_bordered_table(page, [150, 700, 1080], 600, 25)
+    # The number column, then apart from it a gray column of the original count, too narrow to be found as a column.
+    page[600 : 600 + 25 * ROW, 700:775] = 170
+    page[600 : 600 + 25 * ROW, 785:840] = 200
+    draw_dotted_lines(page, [840, 900, 960, 1020], 600, 25)
+
+    tables = BorderedTableDetector().detect(page).tables
+
+    assert [len(table) for table in tables] == [25]
+    assert tables[0][0][0] == pytest.approx(840, abs=2)
+
+
 def test_bordered_table_detector_ends_the_boxes_at_a_wider_column():
     page = blank_page()
     # Original and corrected boxes sharing a line, and the border of the next table further on.
@@ -755,6 +834,34 @@ def test_gray_column_detector_ends_a_table_at_its_own_border_not_the_next_tables
 
     assert detection.estimated == 0
     assert left_table_right(detection) == pytest.approx(1000, abs=3)
+
+
+def test_gray_column_detector_ends_the_votes_at_the_tables_own_border_before_a_gap():
+    detection = GrayColumnDetector().detect(tables_with_a_gap())
+
+    assert detection.estimated == 0
+    assert detection.tables[0][0][0] == pytest.approx(780, abs=2)
+    assert left_table_right(detection) == pytest.approx(1020, abs=3)
+
+
+def test_gray_column_detector_ends_a_table_at_the_border_it_shares_with_the_next():
+    # No gap: the row lines run through to the shared border at 990, so it is this table's own, and the solid box line
+    # before it is not. The right table's name column is narrower, so its gray column gives no cap.
+    page = blank_page()
+    top, rows = 700, 12
+    for left in (650, 1390):
+        page[top : top + rows * ROW, left : left + 100] = 160
+        for row in range(rows):
+            write(page, str(row + 1), left + 20, top + row * ROW + 60)
+    for x, level in {150: 0, 810: 150, 870: 150, 930: 150, 990: 0, 1550: 150, 1730: 0}.items():
+        page[top : top + rows * ROW, x : x + 3] = level
+    for row in range(rows + 1):
+        page[top + row * ROW, 150:1733] = 200
+
+    detection = GrayColumnDetector().detect(page)
+
+    assert detection.estimated == 0
+    assert left_table_right(detection) == pytest.approx(990, abs=3)
 
 
 def test_gray_column_detector_does_not_cap_a_table_whose_left_border_is_cut_off():
