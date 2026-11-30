@@ -28,6 +28,8 @@ write_files:
 
 runcmd:
   - systemctl reload ssh
+  # For the port-forward to MLflow from the instance; not in Ubuntu's archive. The channel follows the cluster.
+  - snap install kubectl --classic --channel=1.36/stable
   - git clone --branch @BRANCH@ https://github.com/kiesraad/uitslagenportaal.git /root/uitslagenportaal
   - mv /root/docker-compose.override.yml /root/uitslagenportaal/
   # The image takes a while; building it here overlaps with setting up the tunnel.

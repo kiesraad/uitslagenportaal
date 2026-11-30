@@ -227,14 +227,14 @@ commands.
    scw instance security-group create-rule security-group-id=<id> protocol=TCP direction=inbound action=accept \
        dest-port-from=22 zone=$ZONE
    sed -e "s|@BRANCH@|$BRANCH|" -e "s|@INSTANCE_TYPE@|$TYPE|" ml/cloud-init.yaml > /tmp/cloud-init.yaml
-   scw instance server create name=pv-ocr-train type=$TYPE zone=$ZONE image=ubuntu_noble_gpu_os_13_nvidia \
+   scw instance server create name=uitslagenportaal-ml-1 type=$TYPE zone=$ZONE image=ubuntu_noble_gpu_os_13_nvidia \
        root-volume=sbs:125GB ip=ipv4 security-group-id=<id> cloud-init=@/tmp/cloud-init.yaml
    ```
 
-   [`ml/cloud-init.yaml`](../ml/cloud-init.yaml) installs `screen`, allows the tunnel in sshd, clones the branch to
-   `/root/uitslagenportaal`, adds a `docker-compose.override.yml` that passes the GPU to `ml` and tags the training
-   run with the instance type, and builds the `ml` image. Keep secrets out of it: the instance's metadata service
-   serves it to any process on the instance.
+   [`ml/cloud-init.yaml`](../ml/cloud-init.yaml) installs `screen` and `kubectl`, allows the tunnel in sshd, clones
+   the branch to `/root/uitslagenportaal`, adds a `docker-compose.override.yml` that passes the GPU to `ml` and tags
+   the training run with the instance type, and builds the `ml` image. Keep secrets out of it: the instance's metadata
+   service serves it to any process on the instance.
 2. **Wait for the setup and check the GPU.** `cloud-init status --wait` returns when the image is built; its output
    is in `/var/log/cloud-init-output.log`. `nvidia-smi` should list the GPU, with a CUDA version of 13.0 or later for
    the torch build.
@@ -249,6 +249,7 @@ commands.
 
    ```bash
    apt-get update && apt-get install -y screen
+   snap install kubectl --classic --channel=1.36/stable
    echo "GatewayPorts clientspecified" > /etc/ssh/sshd_config.d/mlflow-tunnel.conf
    systemctl reload ssh
    git clone --branch <branch> https://github.com/kiesraad/uitslagenportaal.git /root/uitslagenportaal
@@ -278,15 +279,46 @@ commands.
    read -rsp "Secret key: " AWS_SECRET_ACCESS_KEY && echo && export AWS_SECRET_ACCESS_KEY
    ```
 
-4. **Reach MLflow** through the port-forward on your laptop. The MLflow server has no authentication, so the tunnel
-   listens on the Docker bridge of the instance only, never on `0.0.0.0`; cloud-init allowed that in sshd.
+4. **Reach MLflow.** The server has no authentication, so it is only ever forwarded to the Docker bridge of the
+   instance, `172.17.0.1`, never to `0.0.0.0`. Either the instance forwards it itself, which leaves your laptop free
+   during the run, or your laptop does through an SSH tunnel.
 
-   On your laptop, with `kubectl -n mlops port-forward svc/mlflow 5005:80` running, open the tunnel and keep it, and
-   the machine, up for the whole run:
+   *From the instance*, with the `mlflow-forwarder` service account of the `mlops` chart, which may port-forward in
+   the `mlops` namespace and do nothing else. On your laptop, give the instance a kubeconfig with a token that expires
+   after two days and cannot be revoked before that. The API server must accept connections from the instance's IP:
+
+   ```bash
+   SERVER=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+   CA=$(kubectl config view --minify --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')
+   TOKEN=$(kubectl -n mlops create token mlflow-forwarder --duration=48h)
+   cat <<EOF | ssh root@<ip> 'umask 077 && mkdir -p .kube && cat > .kube/config'
+   apiVersion: v1
+   kind: Config
+   clusters: [{name: mlops, cluster: {server: $SERVER, certificate-authority-data: $CA}}]
+   users: [{name: mlflow-forwarder, user: {token: $TOKEN}}]
+   contexts: [{name: mlops, context: {cluster: mlops, user: mlflow-forwarder, namespace: mlops}}]
+   current-context: mlops
+   EOF
+   ```
+
+   On the instance, keep the port-forward running in a `screen` window of its own; the loop restarts it when the
+   connection drops:
+
+   ```bash
+   screen -S mlflow
+   while true; do kubectl port-forward --address 172.17.0.1 svc/mlflow 5005:80; sleep 5; done
+   ```
+
+   *From your laptop*, with `kubectl -n mlops port-forward svc/mlflow 5005:80` running there, open the tunnel and keep
+   it, and the laptop, up for the whole run; cloud-init allowed the tunnel in sshd:
 
    ```bash
    ssh -N -o ServerAliveInterval=60 -R 172.17.0.1:5005:127.0.0.1:5005 root@<ip>
    ```
+
+   During training, the Trainer logs to MLflow in the background, and what it logs while MLflow is unreachable is
+   lost. Once the model is saved, an unreachable MLflow no longer fails the `train` stage, but the evaluation stages
+   need it from the start.
 
 5. **Run the pipeline** in `screen` on the instance, so it survives a dropped SSH session. `Ctrl+a`, `d` detaches;
    `screen -r train` reattaches after logging in again.

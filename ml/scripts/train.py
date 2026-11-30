@@ -9,6 +9,7 @@ from pathlib import Path
 import mlflow
 import torch
 from dvc import api
+from mlflow.exceptions import MlflowException
 from PIL import Image
 from pv_ocr.readers import digit_suppress_tokens, to_digits
 from transformers import (
@@ -111,56 +112,67 @@ def main():
     model.generation_config.suppress_tokens = digit_suppress_tokens(tokenizer)
     model.generation_config.use_cache = True
 
-    with mlflow.start_run(run_name=train["name"]) as run:
-        set_tags(
-            {
-                "split_md5": split_md5(),
-                "gpu": torch.cuda.get_device_name() if torch.cuda.is_available() else "cpu",
-                "instance_type": os.environ.get("INSTANCE_TYPE", "local"),
-            }
-        )
-        mlflow.log_params({f"train.{name}": value for name, value in train.items()})
-        trainer = Seq2SeqTrainer(
-            model=model,
-            args=Seq2SeqTrainingArguments(
-                output_dir=str(checkpoints),
-                num_train_epochs=train["epochs"],
-                learning_rate=train["learning-rate"],
-                per_device_train_batch_size=train["batch-size"],
-                per_device_eval_batch_size=train["batch-size"],
-                warmup_steps=train["warmup-ratio"],  # below 1, a share of the training steps
-                weight_decay=train["weight-decay"],
-                seed=train["random-seed"],
-                bf16=torch.cuda.is_available(),
-                dataloader_num_workers=params["jobs"],
-                eval_strategy="epoch",
-                save_strategy="epoch",
-                logging_strategy="epoch",
-                save_total_limit=1,
-                load_best_model_at_end=True,
-                metric_for_best_model="exact_match",
-                predict_with_generate=True,
-                generation_max_length=1 + MAX_NEW_TOKENS,
-                report_to=["mlflow"],
-            ),
-            data_collator=collate,
-            train_dataset=Crops(split / "train.csv", crops, processor),
-            eval_dataset=Crops(split / "validate.csv", crops, processor),
-            compute_metrics=lambda p: {"exact_match": exact_match(tokenizer, p.predictions, p.label_ids)},
-            callbacks=[EarlyStoppingCallback(early_stopping_patience=train["patience"])],
-        )
-        trainer.train(resume_from_checkpoint=last_checkpoint)
+    # MLflow is reached through a tunnel or port-forward that can drop; once the model is saved, that must not fail the
+    # stage, also when closing the run.
+    saved = False
+    try:
+        with mlflow.start_run(run_name=train["name"]) as run:
+            set_tags(
+                {
+                    "split_md5": split_md5(),
+                    "gpu": torch.cuda.get_device_name() if torch.cuda.is_available() else "cpu",
+                    "instance_type": os.environ.get("INSTANCE_TYPE", "local"),
+                }
+            )
+            mlflow.log_params({f"train.{name}": value for name, value in train.items()})
+            trainer = Seq2SeqTrainer(
+                model=model,
+                args=Seq2SeqTrainingArguments(
+                    output_dir=str(checkpoints),
+                    num_train_epochs=train["epochs"],
+                    learning_rate=train["learning-rate"],
+                    per_device_train_batch_size=train["batch-size"],
+                    per_device_eval_batch_size=train["batch-size"],
+                    warmup_steps=train["warmup-ratio"],  # below 1, a share of the training steps
+                    weight_decay=train["weight-decay"],
+                    seed=train["random-seed"],
+                    bf16=torch.cuda.is_available(),
+                    dataloader_num_workers=params["jobs"],
+                    eval_strategy="epoch",
+                    save_strategy="epoch",
+                    # The training loss every 100 steps, for progress in MLflow during an epoch of thousands of steps.
+                    logging_strategy="steps",
+                    logging_steps=100,
+                    save_total_limit=1,
+                    load_best_model_at_end=True,
+                    metric_for_best_model="exact_match",
+                    predict_with_generate=True,
+                    generation_max_length=1 + MAX_NEW_TOKENS,
+                    report_to=["mlflow"],
+                ),
+                data_collator=collate,
+                train_dataset=Crops(split / "train.csv", crops, processor),
+                eval_dataset=Crops(split / "validate.csv", crops, processor),
+                compute_metrics=lambda p: {"exact_match": exact_match(tokenizer, p.predictions, p.label_ids)},
+                callbacks=[EarlyStoppingCallback(early_stopping_patience=train["patience"])],
+            )
+            trainer.train(resume_from_checkpoint=last_checkpoint)
 
-        # Not `trainer.model`: the Trainer's own reload of the best checkpoint leaves out the encoder.
-        model = VisionEncoderDecoderModel.from_pretrained(trainer.state.best_model_checkpoint)
-        # The reader's `digits_only` sets the suppression, so the saved model reads as the pre-trained one does.
-        model.generation_config.suppress_tokens = None
-        # Saved before any further call to MLflow, which could fail and lose the training.
-        model.save_pretrained(output)
-        processor.save_pretrained(output)
-        (output / "training_run.json").write_text(json.dumps({"run_id": run.info.run_id}))
-        shutil.rmtree(checkpoints)
-        mlflow.log_metric("best_exact_match", trainer.state.best_metric)
+            # Not `trainer.model`: the Trainer's own reload of the best checkpoint leaves out the encoder.
+            model = VisionEncoderDecoderModel.from_pretrained(trainer.state.best_model_checkpoint)
+            # The reader's `digits_only` sets the suppression, so the saved model reads as the pre-trained one does.
+            model.generation_config.suppress_tokens = None
+            model.save_pretrained(output)
+            processor.save_pretrained(output)
+            (output / "training_run.json").write_text(json.dumps({"run_id": run.info.run_id}))
+            shutil.rmtree(checkpoints)
+            saved = True
+            mlflow.log_metric("best_exact_match", trainer.state.best_metric)
+    except MlflowException as error:
+        if not saved:
+            raise
+        logger.warning("MLflow unreachable after the model was saved: %s", error)
+
     logger.info("%s: best validation exact match %.3f", train["name"], trainer.state.best_metric)
 
 
