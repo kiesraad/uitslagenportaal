@@ -2,19 +2,17 @@ import argparse
 import csv
 import json
 import logging
-import os
 import random
 from collections import Counter, defaultdict
 from pathlib import Path
 
 import mlflow
-import yaml
 from dvc import api
 from matplotlib.figure import Figure
-from mlflow.exceptions import MlflowException
 from PIL import Image
-
 from pv_ocr.readers import get_reader
+
+from scripts.tracking import set_experiment, set_tags, split_md5, stage_out_md5
 
 EXPERIMENT = "number-readers"
 BATCH = 256  # crops opened and read at a time, between progress logs
@@ -30,7 +28,7 @@ def get_args():
     parser.add_argument("crops_csv", help="The test split, listing crops as crops.csv does")
     parser.add_argument("crops", help="The output of extract_crops")
     parser.add_argument("output")
-    parser.add_argument("--reader", required=True, help="A key of `evaluate.readers` in params.yaml")
+    parser.add_argument("--reader", required=True, help="A key of `evaluate.readers` or `evaluate.trained`")
     return parser.parse_args()
 
 
@@ -189,17 +187,13 @@ def main():
     """Read the crops of a sample of the test split with a reader, and write and log to MLflow how well it did."""
     params = api.params_show()["evaluate"]
     args = get_args()
-    config = dict(params["readers"][args.reader])
-    if "MLFLOW_TRACKING_URI" not in os.environ:
-        raise SystemExit("Set MLFLOW_TRACKING_URI; without it MLflow would log to a local directory")
-    # Before the reading, which takes long, so an unreachable server fails fast.
-    try:
-        mlflow.set_experiment(EXPERIMENT)
-    except MlflowException as error:
-        raise SystemExit(f"MLflow at {mlflow.get_tracking_uri()} cannot be reached: {error}")
+    reader_config = (params["readers"] | params["trained"])[args.reader]
+    config = dict(reader_config)
+    pages = config.pop("pages", params["pages"])
+    set_experiment(EXPERIMENT)
 
     rows = list(csv.DictReader(Path(args.crops_csv).open()))
-    rows = sample_pages(rows, params["pages"], random.Random(params["random-seed"]))
+    rows = sample_pages(rows, pages, random.Random(params["random-seed"]))
     logger.info("%s: reading %d crops", args.reader, len(rows))
     results = read(rows, Path(args.crops), get_reader(config.pop("reader"), **config))
 
@@ -241,16 +235,17 @@ def main():
         ],
     )
 
-    lock = yaml.safe_load(Path("dvc.lock").read_text())
-    split_md5 = next(out["md5"] for out in lock["stages"]["split"]["outs"] if out["path"] == "data/split")
     with mlflow.start_run(run_name=args.reader):
         # MLflow tags the git commit itself, as `mlflow.source.git.commit`.
-        mlflow.set_tag("split_md5", split_md5)
-        reader_config = params["readers"][args.reader]
+        set_tags({"split_md5": split_md5()})
+        if args.reader in params["trained"]:
+            checkpoint = reader_config["checkpoint"]
+            training_run = json.loads((Path(checkpoint) / "training_run.json").read_text())
+            set_tags({"training_run_id": training_run["run_id"], "model_md5": stage_out_md5("train", checkpoint)})
         mlflow.log_params(
             {
                 **reader_config,
-                "pages": params["pages"],
+                "pages": pages,
                 "random_seed": params["random-seed"],
                 "macro_min_crops": params["macro-min-crops"],
                 "crops": len(results),

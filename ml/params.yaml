@@ -9,17 +9,55 @@ split:
   # Blank crops kept, as a share of the written ones; blank means 0 and is easy to tell.
   blank: 0.05
   random-seed: 0
+# Fine-tuning a TrOCR checkpoint on the `text` of the train split, picking the epoch by the validate split.
+train:
+  name: trocr-base-finetuned  # the `checkpoint` of the readers in `evaluate.trained` must match it
+  checkpoint: microsoft/trocr-base-handwritten
+  revision: eaacaf452b06415df8f10bb6fad3a4c11e609406
+  epochs: 20
+  # Epochs without a better validation exact match before training stops.
+  patience: 3
+  learning-rate: 3.0e-5
+  batch-size: 32
+  warmup-ratio: 0.1
+  weight-decay: 0.01
+  random-seed: 0
 evaluate:
   # Pages of the test split sampled, spread evenly over the models; null for all.
   pages: 300
   random-seed: 0
   # The crops a model needs in the sample to count in the macro scores; it is scored on its own either way.
   macro-min-crops: 200
-  # `reader` names the reader in `pv_ocr.readers.READERS`; the rest are its options.
+  # `reader` names the reader in `pv_ocr.readers.READERS`, `pages` overrides the one above; the rest are its options.
   readers:
     trocr-base:
       reader: trocr
       checkpoint: microsoft/trocr-base-handwritten
+      revision: eaacaf452b06415df8f10bb6fad3a4c11e609406
     trocr-small:
       reader: trocr
       checkpoint: microsoft/trocr-small-handwritten
+      revision: b4648cfa171985a6745f37ddd637e98c0da958ac
+    # How much of the gain of training the digits constraint alone brings.
+    trocr-base-digits:
+      reader: trocr
+      checkpoint: microsoft/trocr-base-handwritten
+      revision: eaacaf452b06415df8f10bb6fad3a4c11e609406
+      digits_only: true
+    # The baseline on the whole test split, where the sampling error is under a point.
+    trocr-base-full:
+      reader: trocr
+      checkpoint: microsoft/trocr-base-handwritten
+      revision: eaacaf452b06415df8f10bb6fad3a4c11e609406
+      pages: null
+  # Readers of a model of the `train` stage, which their evaluation depends on.
+  trained:
+    trocr-base-finetuned:
+      reader: trocr
+      checkpoint: data/models/trocr-base-finetuned
+      digits_only: true
+    trocr-base-finetuned-full:
+      reader: trocr
+      checkpoint: data/models/trocr-base-finetuned
+      digits_only: true
+      pages: null

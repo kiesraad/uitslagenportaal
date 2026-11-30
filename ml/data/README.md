@@ -18,6 +18,7 @@ docker compose exec ml dvc pull data/testdata/GR2026/0228-ede   # part of a dire
 | `orientations.json` | The rotation of each vote page of the OCR models           | `orientations`   |
 | `crops/`            | A crop of each handwritten number, with its 510b value     | `extract_crops`  |
 | `split/`            | The crops for training, validation and testing             | `split`          |
+| `models/`           | The trained number readers                                 | `train`          |
 | `evaluation/`       | The scores of each number reader on the test split         | `evaluate`       |
 
 ## testdata
@@ -163,12 +164,23 @@ attached or on its own, leaves out the fields its corrigendum filled in.
 The votes-cast and differences crops of N 10-2 are in `train` only: the 510b holds the recount of the gemeentelijk
 stembureau, which differs from what the stembureau wrote in about 5% of them, nearly always by 1 or 2.
 
+## models
+
+The `train` stage writes a fine-tuned model to `models/<name>/`, `name` being `train.name` in `params.yaml`: the
+weights, the processor that prepares a crop for them, and `training_run.json` with the ID of its MLflow run. This
+folder is the model; MLflow logs only how it was trained. `TrOCRReader` loads it by its path as the `checkpoint`.
+[pv-ocr.md](../../docs/pv-ocr.md#training-a-number-reader) describes the training.
+
 ## evaluation
 
 The `evaluate` stage runs each reader in `evaluate.readers` of `params.yaml` over the test split, and writes its scores
-to `evaluation/<reader>/`. It reads a sample of `evaluate.pages` whole pages, spread evenly over the models. A model
+to `evaluation/<reader>/`; the `evaluate_trained` stage does the same for the readers in `evaluate.trained`, of a model
+in `models/`. It reads a sample of `evaluate.pages` whole pages, spread evenly over the models. A model
 with fewer pages than its share, such as the corrigenda, is read whole; `null` reads the whole split. A reader that reads nothing scores
-as 0, which is what a blank area means outside the corrigenda.
+as 0, which is what a blank area means outside the corrigenda. A reader can set its own `pages`: the readers ending in
+`-full` set `pages: null`, which reads the whole split, where the sampling error of `macro/exact_match` is under a
+point, to compare a trained reader with `trocr-base-full`. `trocr-base-digits` is the pre-trained model allowed to read digits alone, which shows
+how much of a trained reader's gain that constraint brings.
 
 | File              | Contents                                                                                  |
 |-------------------|-------------------------------------------------------------------------------------------|
