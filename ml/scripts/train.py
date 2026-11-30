@@ -160,8 +160,9 @@ def main():
 
             # Not `trainer.model`: the Trainer's own reload of the best checkpoint leaves out the encoder.
             model = VisionEncoderDecoderModel.from_pretrained(trainer.state.best_model_checkpoint)
-            # The reader's `digits_only` sets the suppression, so the saved model reads as the pre-trained one does.
+            # The reader sets the suppression and the length, so the saved model reads as the pre-trained one does.
             model.generation_config.suppress_tokens = None
+            model.generation_config.max_length = None
             model.save_pretrained(output)
             processor.save_pretrained(output)
             (output / "training_run.json").write_text(json.dumps({"run_id": run.info.run_id}))
