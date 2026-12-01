@@ -7,10 +7,6 @@ packages:
   - screen
 
 write_files:
-  # Lets the MLflow tunnel listen on the Docker bridge rather than on loopback only.
-  - path: /etc/ssh/sshd_config.d/mlflow-tunnel.conf
-    content: |
-      GatewayPorts clientspecified
   # Moved into the clone below; `git clone` needs an empty directory.
   - path: /root/docker-compose.override.yml
     content: |
@@ -27,10 +23,9 @@ write_files:
                     capabilities: [gpu]
 
 runcmd:
-  - systemctl reload ssh
   # For the port-forward to MLflow from the instance; not in Ubuntu's archive. The channel follows the cluster.
   - snap install kubectl --classic --channel=1.36/stable
   - git clone --branch @BRANCH@ https://github.com/kiesraad/uitslagenportaal.git /root/uitslagenportaal
   - mv /root/docker-compose.override.yml /root/uitslagenportaal/
-  # The image takes a while; building it here overlaps with setting up the tunnel.
+  # The image takes a while; building it here overlaps with setting up the port-forward.
   - cd /root/uitslagenportaal && docker compose build ml

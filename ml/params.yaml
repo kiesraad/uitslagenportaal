@@ -9,7 +9,7 @@ split:
   # Blank crops kept, as a share of the written ones; blank means 0 and is easy to tell.
   blank: 0.05
   random-seed: 0
-# Fine-tuning a TrOCR checkpoint on the `text` of the train split, picking the epoch by the validate split.
+# Fine-tuning a TrOCR checkpoint on the `text` of the train split, picking the epoch by a sample of the validate split.
 train:
   name: trocr-base-finetuned  # the `checkpoint` of the readers in `evaluate.trained` must match it
   checkpoint: microsoft/trocr-base-handwritten
@@ -22,6 +22,8 @@ train:
   warmup-ratio: 0.05
   weight-decay: 0.01
   random-seed: 0
+  # Validation crops sampled to pick the best epoch, as generating for every one takes long; null for all.
+  validate-crops: 10000
 evaluate:
   # Pages of the test split sampled, spread evenly over the models; null for all.
   pages: 300

@@ -3,6 +3,7 @@ import csv
 import json
 import logging
 import os
+import random
 import shutil
 from pathlib import Path
 
@@ -46,10 +47,11 @@ def labels(tokenizer, text: str) -> list[int]:
 
 
 class Crops(torch.utils.data.Dataset):
-    """The crops of a split, as pixel values and the labels of their `text`."""
+    """The crops of a split, or a fixed random `sample` of them, as pixel values and the labels of their `text`."""
 
-    def __init__(self, crops_csv: Path, crops: Path, processor: TrOCRProcessor):
-        self.rows = list(csv.DictReader(crops_csv.open()))
+    def __init__(self, crops_csv: Path, crops: Path, processor: TrOCRProcessor, sample: int | None = None, seed=0):
+        rows = list(csv.DictReader(crops_csv.open()))
+        self.rows = random.Random(seed).sample(rows, sample) if sample and sample < len(rows) else rows
         self.crops = crops
         self.processor = processor
 
@@ -85,8 +87,8 @@ def exact_match(tokenizer, predictions, label_ids) -> float:
 
 
 def main():
-    """Fine-tune a TrOCR checkpoint on the train split, keep the epoch that reads the validate split best, and log the
-    run to MLflow."""
+    """Fine-tune a TrOCR checkpoint on the train split, keep the epoch that reads a sample of the validate split
+    best, and log the run to MLflow."""
     params = api.params_show()
     train = params["train"]
     args = get_args()
@@ -112,7 +114,7 @@ def main():
     model.generation_config.suppress_tokens = digit_suppress_tokens(tokenizer)
     model.generation_config.use_cache = True
 
-    # MLflow is reached through a tunnel or port-forward that can drop; once the model is saved, that must not fail the
+    # MLflow is reached through a port-forward that can drop; once the model is saved, that must not fail the
     # stage, also when closing the run.
     saved = False
     try:
@@ -152,7 +154,9 @@ def main():
                 ),
                 data_collator=collate,
                 train_dataset=Crops(split / "train.csv", crops, processor),
-                eval_dataset=Crops(split / "validate.csv", crops, processor),
+                eval_dataset=Crops(
+                    split / "validate.csv", crops, processor, train["validate-crops"], train["random-seed"]
+                ),
                 compute_metrics=lambda p: {"exact_match": exact_match(tokenizer, p.predictions, p.label_ids)},
                 callbacks=[EarlyStoppingCallback(early_stopping_patience=train["patience"])],
             )

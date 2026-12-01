@@ -183,11 +183,12 @@ in the `huggingface_cache` volume between containers.
 #### Training a number reader
 
 The `train` stage fine-tunes the checkpoint in `train` of `ml/params.yaml`, at its pinned `revision`, on the `text` column
-of `split/train.csv`. After each epoch it reads `split/validate.csv` with digits alone allowed, as a `digits_only` reader
-does, keeps the epoch with the highest exact match, and stops after `patience` epochs without a better one. It writes
-that model with its processor to `data/models/<name>/`, which `TrOCRReader` loads as its `checkpoint`. The readers in
-`evaluate.trained` score such a model; their stage, `evaluate_trained`, depends on the model folder, so a new model is
-evaluated again. Try a variant with `dvc exp run -S train.learning-rate=5e-5`.
+of `split/train.csv`. After each epoch it reads a fixed sample of `validate-crops` crops of `split/validate.csv` with
+digits alone allowed, as a `digits_only` reader does, keeps the epoch with the highest exact match, and stops after
+`patience` epochs without a better one. It writes that model with its processor to `data/models/<name>/`, which
+`TrOCRReader` loads as its `checkpoint`. The readers in `evaluate.trained` score such a model; their stage,
+`evaluate_trained`, depends on the model folder, so a new model is evaluated again. Try a variant with
+`dvc exp run -S train.learning-rate=5e-5`.
 
 The training run is logged to MLflow in the experiment `number-reader-training`, with the `train` params, the hash of
 `data/split`, the GPU and the instance type, and per epoch the loss and the validation exact match. The model folder
@@ -214,15 +215,15 @@ Steps 1, 2 and 7 use the [Scaleway CLI](https://github.com/scaleway/scaleway-cli
 on any Ubuntu GPU instance that takes cloud-init user data, so another provider only needs its own create and delete
 commands.
 
-1. **Create the instance**, with a security group that allows only inbound TCP 22: the MLflow tunnel of step 4
-   listens on `172.17.0.1`, and Linux accepts packets for that address on any interface. Check the console for the
-   zones that offer the type and have stock, preferably `nl-ams`, the region of the `uitslagenportaal-mlops` bucket,
-   so the data stays in one region. The image *Ubuntu Noble GPU OS 13 (NVIDIA)* comes with the NVIDIA driver and
-   Docker set up for the GPU; 125 GB is the system volume Scaleway recommends for it. The project's SSH keys are
-   added to the instance.
+1. **Create the instance**, with a security group that allows only inbound TCP 22: the MLflow port-forward of step 4
+   listens on `172.17.0.1`, and Linux accepts packets for that address on any interface. Check the console for the zones
+   that offer the type and have stock, preferably `nl-ams`, the region of the `uitslagenportaal-mlops` bucket, so the
+   data stays in one region. The image *Ubuntu Noble GPU OS 13 (NVIDIA)* comes with the NVIDIA driver and Docker set up
+   for the GPU; 125 GB is the system volume Scaleway recommends for it. The project's SSH keys are added to the
+   instance.
 
    ```bash
-   ZONE=fr-par-2 TYPE=L4-1-24G BRANCH=<branch>
+   ZONE=fr-par-2 TYPE=L4-1-24G BRANCH=$(git branch --show-current)
    scw instance security-group create name=ssh-only inbound-default-action=drop zone=$ZONE   # once per zone
    scw instance security-group create-rule security-group-id=<id> protocol=TCP direction=inbound action=accept \
        dest-port-from=22 zone=$ZONE
@@ -231,9 +232,9 @@ commands.
        root-volume=sbs:125GB ip=ipv4 security-group-id=<id> cloud-init=@/tmp/cloud-init.yaml
    ```
 
-   [`ml/cloud-init.yaml`](../ml/cloud-init.yaml) installs `screen` and `kubectl`, allows the tunnel in sshd, clones
-   the branch to `/root/uitslagenportaal`, adds a `docker-compose.override.yml` that passes the GPU to `ml` and tags
-   the training run with the instance type, and builds the `ml` image. Keep secrets out of it: the instance's metadata
+   [`ml/cloud-init.yaml`](../ml/cloud-init.yaml) installs `screen` and `kubectl`, clones the current branch, which must
+   be pushed, to `/root/uitslagenportaal`, adds a `docker-compose.override.yml` that passes the GPU to `ml` and tags the
+   training run with the instance type, and builds the `ml` image. Keep secrets out of it: the instance's metadata
    service serves it to any process on the instance.
 2. **Wait for the setup and check the GPU.** `cloud-init status --wait` returns when the image is built; its output
    is in `/var/log/cloud-init-output.log`. `nvidia-smi` should list the GPU, with a CUDA version of 13.0 or later for
@@ -250,8 +251,6 @@ commands.
    ```bash
    apt-get update && apt-get install -y screen
    snap install kubectl --classic --channel=1.36/stable
-   echo "GatewayPorts clientspecified" > /etc/ssh/sshd_config.d/mlflow-tunnel.conf
-   systemctl reload ssh
    git clone --branch <branch> https://github.com/kiesraad/uitslagenportaal.git /root/uitslagenportaal
    cd /root/uitslagenportaal
    cat > docker-compose.override.yml <<'EOF'
@@ -280,10 +279,8 @@ commands.
    ```
 
 4. **Reach MLflow.** The server has no authentication, so it is only ever forwarded to the Docker bridge of the
-   instance, `172.17.0.1`, never to `0.0.0.0`. Either the instance forwards it itself, which leaves your laptop free
-   during the run, or your laptop does through an SSH tunnel.
-
-   *From the instance*, with the `mlflow-forwarder` service account of the `mlops` chart, which may port-forward in
+   instance, `172.17.0.1`, never to `0.0.0.0`. The instance forwards it itself, so your laptop needn't stay up during
+   the run. It does so with the `mlflow-forwarder` service account of the `mlops` chart, which may port-forward in
    the `mlops` namespace and do nothing else. On your laptop, give the instance a kubeconfig with a token that expires
    after two days and cannot be revoked before that. The API server must accept connections from the instance's IP:
 
@@ -305,15 +302,8 @@ commands.
    connection drops:
 
    ```bash
-   screen -S mlflow
+   screen -dR mlflow
    while true; do kubectl port-forward --address 172.17.0.1 svc/mlflow 5005:80; sleep 5; done
-   ```
-
-   *From your laptop*, with `kubectl -n mlops port-forward svc/mlflow 5005:80` running there, open the tunnel and keep
-   it, and the laptop, up for the whole run; cloud-init allowed the tunnel in sshd:
-
-   ```bash
-   ssh -N -o ServerAliveInterval=60 -R 172.17.0.1:5005:127.0.0.1:5005 root@<ip>
    ```
 
    During training, the Trainer logs to MLflow in the background, and what it logs while MLflow is unreachable is
@@ -321,10 +311,10 @@ commands.
    need it from the start.
 
 5. **Run the pipeline** in `screen` on the instance, so it survives a dropped SSH session. `Ctrl+a`, `d` detaches;
-   `screen -r train` reattaches after logging in again.
+   running `screen -dR train` again reattaches after logging in again.
 
    ```bash
-   screen -S train
+   screen -dR train
    cd uitslagenportaal
    docker compose up -d ml
    docker compose exec ml python -c "import torch; print(torch.cuda.get_device_name())"
