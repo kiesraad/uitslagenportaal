@@ -98,9 +98,10 @@ def main():
     params = api.params_show()["split"]
     args = get_args()
     rows = list(csv.DictReader((Path(args.crops) / "crops.csv").open()))
-    rng = random.Random(params["random-seed"])
     total = sum(params[split] for split in SPLITS)
-    splits = assign(select(rows, params["blank"], rng), {split: params[split] / total for split in SPLITS}, rng)
+    # A generator each, so a change in the blank crops does not move gemeenten to another split.
+    selected = select(rows, params["blank"], random.Random(params["random-seed"]))
+    splits = assign(selected, {split: params[split] / total for split in SPLITS}, random.Random(params["random-seed"]))
     for split in ("validate", "test"):
         splits[split] = [row for row in splits[split] if (row["model"], row["content"]) not in RECOUNTED]
 
