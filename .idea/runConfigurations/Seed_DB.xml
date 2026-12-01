@@ -8,12 +8,11 @@
       <env name="PYTHONUNBUFFERED" value="1" />
     </envs>
     <option name="SDK_HOME" value="" />
-    <option name="SDK_NAME" value="Docker Compose (backend-scripts)" />
+    <option name="SDK_NAME" value="Docker Compose (uitslagenportaal/backend)" />
     <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$/backend" />
     <option name="IS_MODULE_SDK" value="false" />
     <option name="ADD_CONTENT_ROOTS" value="true" />
     <option name="ADD_SOURCE_ROOTS" value="true" />
-    <option name="DEBUG_JUST_MY_CODE" value="false" />
     <EXTENSION ID="PythonCoverageRunConfigurationExtension" runner="coverage.py" />
     <PathMappingSettings>
       <option name="pathMappings">
@@ -22,7 +21,8 @@
         </list>
       </option>
     </PathMappingSettings>
-    <option name="RUN_TOOL" value="" />
+    <option name="RUN_TOOL" value="true" />
+    <option name="RUN_AS_SCRIPT" value="false" />
     <option name="SCRIPT_NAME" value="manage.py" />
     <option name="PARAMETERS" value="seed" />
     <option name="SHOW_COMMAND_LINE" value="false" />

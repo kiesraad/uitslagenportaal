@@ -17,7 +17,7 @@ from region.models import Region
 
 def _resolve_party(party_slug: str, election_slug: str, cutoff) -> Party:
     try:
-        return Party.objects.get(
+        return Party.objects.select_related("election__election_config").get(
             slug=party_slug,
             election__slug=election_slug,
             election__election_config__date__gte=cutoff,
@@ -106,9 +106,7 @@ class CSBPartyResultMatrixView(CachedReadMixin, APIView):
 
         try:
             csb = Region.objects.get(
-                slug=csb_slug,
-                election__slug=election_slug,
-                election__election_config__date__gte=cutoff,
+                slug=csb_slug, election=party.election, region_category=party.election.election_config.csb_type
             )
         except Region.DoesNotExist:
             raise NotFound({"csb": "CSB not found for this election."})

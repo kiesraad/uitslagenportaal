@@ -4,7 +4,8 @@ from election.tests.factories import ElectionConfigFactory
 
 
 @pytest.mark.django_db
-def test_list_is_served_from_cache_until_it_expires(client):
+def test_list_is_served_from_cache_until_it_expires(client, settings):
+    settings.API_CACHE_TIMEOUT = 600
     ElectionConfigFactory()
     first = client.get("/api/election_configs/").json()
 
@@ -14,7 +15,8 @@ def test_list_is_served_from_cache_until_it_expires(client):
 
 
 @pytest.mark.django_db
-def test_cache_is_per_url(client):
+def test_cache_is_per_url(client, settings):
+    settings.API_CACHE_TIMEOUT = 600
     config = ElectionConfigFactory()
     client.get("/api/election_configs/")
 
@@ -24,7 +26,8 @@ def test_cache_is_per_url(client):
 
 
 @pytest.mark.django_db
-def test_error_responses_are_not_cached(client):
+def test_error_responses_are_not_cached(client, settings):
+    settings.API_CACHE_TIMEOUT = 600
     assert client.get("/api/election_configs/later/").status_code == 404
 
     ElectionConfigFactory(slug="later")
