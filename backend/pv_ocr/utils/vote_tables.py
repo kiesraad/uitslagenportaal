@@ -7,7 +7,8 @@ One detector per page layout, each giving the areas a number is written in:
 - BorderedTableDetector: candidate tables drawn in lines, the votes in the last four boxes (Na 14-1, Na 14-2 Bijlage 1).
 - CountFieldDetector: the counts A–J, each written left of a label box and found by its printed description.
 
-Pages are greyscale arrays, as `render_page` gives.
+Pages are greyscale arrays, as `render_page` gives. Thresholds without a measurement in their note were set by running
+`extract_crops` on a sample set of PVs and adjusting them until the areas and blank flags came out right.
 """
 
 import re
@@ -28,18 +29,24 @@ from pv_ocr.utils.pv_toc import title_pattern
 
 type Box = tuple[int, int, int, int]  # x, y, width, height
 
-MAX_SKEW = 2.0  # degrees; more is a misreading of a short anchor, not a skewed scan
-BLACK = 120  # below this a label box is black, above it gray
-MAX_ROW = 0.045  # of the page height; candidate rows are about 0.025–0.03
-INK_LEVEL = 190  # below this a pixel of a vote area is ink
-# Below this a pixel can be part of a ruled line: printed lines are often lighter than ink, and faint ones would
-# otherwise break up into dashes.
+MAX_SKEW = 2.0
+"""Degrees; more is a misreading of a short anchor, not a skewed scan."""
+BLACK = 120
+"""Below this a label box is black, above it gray."""
+MAX_ROW = 0.045
+"""Maximum height of a candidate row, as a share of the page height; they are about 0.025–0.03."""
+INK_LEVEL = 190
+"""Below this a pixel is ink.
+
+The darkest 1% of a handwritten vote area measures below 160; the median along the faintest printed lines 190 and up."""
 LINE_LEVEL = 205
-# Outside a crop is paper: OpenCV otherwise opens as if ink went on, and a stroke touching the edge would pass for a
-# longer line.
+"""Below this a pixel can be part of a ruled line: printed lines are often lighter than ink, and faint ones would
+otherwise break up into dashes."""
 PAPER = {"borderType": cv2.BORDER_CONSTANT, "borderValue": 0}
-# Above this the median of an area is paper, not a gray column.
+"""Outside a crop is paper: OpenCV otherwise opens as if ink went on, and a stroke at the edge passes for a longer
+line."""
 PAPER_LEVEL = 230
+"""From this an area's median is paper, not a gray column; the median of a vote area on paper measures 240 and up."""
 
 
 def runs(flags: np.ndarray) -> list[tuple[int, int]]:
@@ -175,8 +182,8 @@ class GrayColumnDetector(VoteAreaDetector):
     """Candidate tables anchored on the gray column with the candidate numbers. The votes are written right of it, up
     to the table's thin right border; some gemeenten print row lines and digit boxes, others neither."""
 
-    # The vote area is 2–4.5 times as wide as the number column, mostly about 2.2.
     VOTES_WIDTH = 2.2
+    """The vote area is 2–4.5 times as wide as the number column, mostly about 2.2."""
 
     def __init__(self, level: int = 230):
         # Scans print the column anywhere from black to about 225. Where rows are shaded too, at about 220, only a
@@ -217,16 +224,14 @@ class GrayColumnDetector(VoteAreaDetector):
                 left = max(search_from, x - int(0.28 * w))
             # An estimated left border cut off at the edge of the search gives no name column to go by.
             clipped = not found_left and left == search_from
-            # Stay off the page margin, where a scan can have a dark edge.
+            # From just under 2 to 4.5 column widths, off the page margin, where a scan can have a dark edge.
             x0, x1 = votes_left + int(1.8 * bw), min(votes_left + int(4.5 * bw), int(0.97 * w))
-            # Stop before the next table's left border, which can be darker than this one's right border:
-            # - after a gap, it is the last solid line before the next name column, where row lines start;
-            # - else the tables share a layout, so it lies a name column as wide as this one's before the next band;
-            # - without a next table, or a name column to go by, the search runs to x1.
+            # Stop before the next table's left border, which can be darker than this one's right border.
             cap = x1
             if next_band:
                 nx, ntop, nbw, nbh = next_band
                 next_left = self.last_solid_vertical_line(binary, ntop, ntop + nbh, votes_left + bw, nx - nbw // 2)
+                # After a gap, that border is where row lines start.
                 if (
                     next_left is not None
                     and nx - next_left >= 3 * nbw
@@ -235,6 +240,7 @@ class GrayColumnDetector(VoteAreaDetector):
                 ):
                     cap = next_left - bw // 4
                 elif not clipped:
+                    # Tables without a gap share a layout, so the next name column is as wide as this one.
                     cap = nx - (x - left) - bw // 4
             right = self.right_border(gray, y0=top, y1=bottom, x0=x0, cap=min(cap, x1), x1=x1, box=bw // 3)
             estimated = right is None
@@ -249,8 +255,8 @@ class GrayColumnDetector(VoteAreaDetector):
 
     @staticmethod
     def row_lines(gray: np.ndarray, y0: int, y1: int, x0: int, x1: int) -> int:
-        """The number of lines across [x0, x1) in [y0, y1): rows darker than the paper around them. Row lines can be
-        fainter than any fixed level, and a vertical line in the strip darkens every row a little."""
+        """The number of lines across [x0, x1) in [y0, y1): rows darker than the strip's median, as row lines can be
+        fainter than any fixed level and a vertical line darkens the whole strip."""
         profile = np.median(gray[y0:y1, x0:x1], axis=1)
         return len(runs(profile < np.median(profile) - 8))
 
@@ -258,13 +264,11 @@ class GrayColumnDetector(VoteAreaDetector):
     def right_border(
         gray: np.ndarray, y0: int, y1: int, x0: int, cap: int, x1: int, box: int, max_median=225
     ) -> int | None:
-        """The x in [x0, x1) with the darkest median over [y0, y1), if dark enough, preferring one before the cap. The
-        table borders are thin gray lines that stand out in the median, not after binarisation, and the solid right
-        border is darker than the dotted lines between digits.
+        """The x in [x0, x1) with the darkest median over [y0, y1), if dark enough, preferring one before the cap.
 
-        An estimated left border can put the cap too early. A cap at or before x0 is ignored. One just before the
-        border gives a digit-box line: a darker line less than `box` further on is the border, past the cap, where
-        the next table's left border lies further away."""
+        Borders are thin gray lines, darker than dotted ones, that stand out in the median, not after binarisation:
+        their column medians measure 200–215, against 238 where the window holds only paper. A cap at or before x0 is
+        ignored. A darker line within `box` after the pick before the cap is the border, and the pick a box line."""
         x0, x1 = max(0, x0), min(gray.shape[1], x1)
         if x1 <= x0:
             return None
@@ -283,8 +287,8 @@ class GrayColumnDetector(VoteAreaDetector):
         hits = np.flatnonzero((binary[y0:y1, x0:x1] > 0).mean(axis=0) >= min_fill)
         return x0 + int(hits[-1]) if len(hits) else None
 
-    # How much a printed number differs from the column: from faint gray on light gray to white on black.
     NUMBER_CONTRASTS = (30, 40, 60, 80)
+    """How much a printed number differs from the column: from faint gray on light gray to white on black."""
 
     def rows_from_numbers(self, gray: np.ndarray, band: Box) -> list[int] | None:
         """Row boundaries halfway between the candidate numbers printed in the column, which works with or without
@@ -300,8 +304,7 @@ class GrayColumnDetector(VoteAreaDetector):
             numbers = [(a, b) for a, b in runs(ink) if b - a >= min_height]
             centres = [band[1] + (a + b) / 2 for a, b in numbers]
             gaps = np.diff(centres)
-            # A run is a number, or a shaded row with its number; one taller than a row is the speckle of a halftone
-            # column merging numbers.
+            # A run taller than a row is halftone speckle merging numbers, not a number or a shaded row with its number.
             if (
                 len(centres) > len(best)
                 and (not len(gaps) or gaps.max() <= 1.5 * gaps.min())
@@ -333,9 +336,9 @@ class GrayColumnDetector(VoteAreaDetector):
             return float((np.abs(inner[:, None] - lines[None, :]).min(axis=1) < tolerance).mean())
 
         # A divisor of the row count matches everywhere too, a multiple only half: take the largest n that matches.
-        # Where no split matches most lines, the lines are not row separators.
         ratios = {n: match_ratio(n) for n in range(2, max(2, int(height / (0.012 * gray.shape[0]))) + 1)}
         best = max(ratios.values())
+        # Lines that no split mostly matches are not row separators.
         if best < 0.5:
             return [top, bottom]
         n = max(k for k, ratio in ratios.items() if ratio >= min(0.9, best - 0.05))
@@ -355,9 +358,10 @@ class BorderedTableDetector(VoteAreaDetector):
     column or in boxes of its own; only the last boxes are handwritten."""
 
     DIGIT_BOXES = 4
-    # Digit boxes are 1.2–6% of the page wide, and within 30% of each other.
     DIGIT_WIDTH = (0.012, 0.06)
+    """Digit boxes are 1.2–6% of the page wide."""
     SIMILAR_WIDTH = 0.3
+    """Digit boxes are within 30% of each other's width."""
 
     def vertical_lines(self, gray: np.ndarray) -> list[Box]:
         """Vertical lines taller than one row, left to right. Widening them first keeps a thin line that leans a
@@ -435,10 +439,11 @@ class BorderedTableDetector(VoteAreaDetector):
         return [a for a in anchors if not any(below(a, b) for b in anchors)]
 
     def from_number_column(self, gray: np.ndarray, anchor: Box, bands: list[Box], lines: list[Box]) -> Box:
-        """The digit boxes, moved to start at the gray column where that ends one box before them. The first box has
-        only the column's edge on its left, so the four boxes `anchors` takes from the right are the last three and the
-        gap before the next table, up to its left border. Where a gray column fills that box instead, it is one of its
-        own, such as a printed original count."""
+        """The digit boxes, moved to start at a gray column ending one box of paper before them.
+
+        The first box has only the column's edge on its left, so the four boxes `anchors` takes from the right are the
+        last three and the gap before the next table. A box that is not paper is one of its own, such as a printed
+        original count."""
         x, y, w, h = anchor
         box = w / self.DIGIT_BOXES
         for bx, by, bw, bh in bands:
@@ -533,8 +538,6 @@ class Line(NamedTuple):
     label: tuple[int, int] | None  # left and width
 
 
-# The description after each label box, which names the count. E.<n> is "Totaal lijst <n>"; I and J share theirs
-# but for méér or minder, which OCR cannot tell apart reliably by spelling alone.
 DESCRIPTIONS = [
     ("A", "stempassen"),
     ("B", "volmachtbewijzen"),
@@ -546,19 +549,24 @@ DESCRIPTIONS = [
     ("H", "totaaluitgebrachtestemmen"),
     ("E.", "totaallijst"),
 ]
+"""The description after each label box, which names the count.
+
+E.<n> is "Totaal lijst <n>"; I and J share theirs but for méér or minder, which OCR cannot tell apart reliably by
+spelling alone."""
 DESCRIPTION_KEYS = [(field, title_pattern(key)) for field, key in DESCRIPTIONS]
-# "Totaal" is bold against a black box, and read as up to five other letters ("ros", "Frea"). The rest of the
-# description is particular enough without it: the "(A+B)" and "(E+F+G)" endings keep out running text ("het aantal
-# toegelaten kiezers") and the heading "Uitgebrachte stemmen"; "stemmen op kandidaten" is found nowhere else.
 TOTAL_KEYS = [
     ("D", regex.compile(r"[a-z]{0,5}?(?:toegelatenkiezers){e<=2}ab")),
     ("E", regex.compile(r"[a-z]{0,5}?(?:stemmenopkandidaten){e<=2}")),
     ("H", regex.compile(r"[a-z]{0,5}?(?:uitgebrachtestemmen){e<=2}efg")),
 ]
+"""The totals D, E and H without "Totaal", which is bold against a black box and read as up to five other letters.
+
+The "(A+B)" and "(E+F+G)" endings keep out running text ("het aantal toegelaten kiezers") and the heading "Uitgebrachte
+stemmen"; "stemmen op kandidaten" is found nowhere else."""
 DIFFERENCE_RE = regex.compile(r"(?:aantal){e<=1}(\w{1,8}?)(?:getelde){e<=1}")
 PUNCTUATION = "_-–—‚,.'\"(|"
-# A label as OCR reads it: "E.1", "E1", "(D", "H".
 LABEL_RE = re.compile(r"^\W?(?:[A-J]|E\.?\d{1,2})\W?$")
+"""A label as OCR reads it: "E.1", "E1", "(D", "H"."""
 LIST_NUMBER_RE = re.compile(rf"[lLtI]ijs[tl]\s*({OCR_DIGIT}{{1,2}})")
 
 
@@ -567,12 +575,12 @@ class CountFieldDetector:
     lijst 3"). Templates differ in how they draw the boxes, but not in the descriptions, so Tesseract reads those to
     find and name the fields."""
 
-    # Each segmentation mode misses lines the other finds; together they find about 95% of the counts.
     PAGE_SEGMENTATION_MODES = (3, 12)
-    # The number is written in up to 12% of the page width left of its box.
+    """Each segmentation mode misses lines the other finds; together they find about 95% of the counts."""
     COUNT_WIDTH = 0.12
-    # The width of a label box, with its margins, where no label on the page is read.
+    """The number is written in up to 12% of the page width left of its box."""
     LABEL_WIDTH = 0.05
+    """The width of a label box, with its margins, where no label on the page is read."""
 
     def detect(self, gray: np.ndarray, fields: list[str], originals: bool = False) -> list[tuple[str, Box]]:
         """The area of each of the fields found, in the order of `fields`; a field read out of order is left out.
@@ -839,12 +847,10 @@ def stroke_shape(ink: np.ndarray, x: int, max_width: int) -> tuple[float, float]
 
 
 def on_grid(x: float, centres: list[float], min_pitch: float, inner: tuple[float, float]) -> bool:
-    """Whether x lies a whole number of pitches from other centres, as a line of a row of digit boxes does: from two
-    between `inner`, or three in all. The border at a side edge counts only in a longer row, as two 1s of a number can
-    be as far from it as from each other.
+    """Whether x lies whole pitches from two centres between `inner`, or three in all, as a digit-box line does.
 
-    The pitch is the median gap of at least `min_pitch` between the centres; a 1 written in a box lies off it. A 1
-    written against a line of its box is near the pitch, but no line has another this close."""
+    The pitch is the median gap of at least `min_pitch`. A side border counts only in a longer row, as two 1s can lie
+    as far from it as from each other. Within a third of a pitch of another centre, x is a 1 against a box line."""
     gaps = [gap for gap in np.diff(sorted(centres)) if gap >= min_pitch]
     if not gaps:
         return False
@@ -887,8 +893,7 @@ def vertical_lines(
         # On the pitch of a row of digit boxes; a 1 is written inside a box.
         if on_grid(x + bw / 2, centres, 0.15 * w, inner=(margins[0], w - margins[1])):
             return True
-        # Ending on ruled lines inside the area, as a grid lower than the area does. A 1 that nearly touches both lines
-        # of its box is joined to them as well, but it is dark, where those grid lines are faint.
+        # Ending on ruled lines inside the area, as a grid lower than the area does, and faint, unlike a 1 between them.
         return on_ruled_line(y) and on_ruled_line(y + bh) and np.median(crop[y : y + bh, x : x + bw]) >= 150
 
     return [(x, y, bw, bh) for x, y, bw, bh, *shape in strokes if is_line(x, y, bw, bh, *shape)]
@@ -908,9 +913,9 @@ def is_blank(crop: np.ndarray) -> bool:
     paper_level = float(np.median(crop))
     ink = (crop < min(INK_LEVEL, paper_level - 60)).astype(np.uint8)
     marks = (crop < min(LINE_LEVEL, paper_level - 45)).astype(np.uint8)
-    # On stippled or grey paper, where a quarter of the area is darker than white, the dots close into runs that pass
-    # for ruled lines, and taking those out would take the writing across them too; there specks of 6 px or less are
-    # left out of the line search. On white paper, dots that small are those of a dotted printed line.
+    # On stippled or grey paper, leave specks of 6 px or less out of the line search, as stipple closes into runs that
+    # pass for ruled lines; on white paper they are a dotted line. An area's 25th percentile is 236 and up on white
+    # paper, about 205 on Bergen's stipple and 176 on Tynaarlo's grey.
     if np.percentile(crop, 25) < 235:
         _, labels, stats, _ = cv2.connectedComponentsWithStats(marks, connectivity=8)
         marks[np.isin(labels, np.flatnonzero(stats[:, cv2.CC_STAT_AREA] <= 6))] = 0
@@ -931,12 +936,11 @@ def is_blank(crop: np.ndarray) -> bool:
         lines[y : y + bh, x : x + bw] = 1
     ink[cv2.dilate(lines, kernel(3, 3)) > 0] = 0
     ink = cv2.morphologyEx(ink, cv2.MORPH_OPEN, kernel(2, 2))[:, ml : w - mr]
-    # Join the pieces of a faint stroke, then leave out specks and pieces at most 3 px across: the remains of a faint,
-    # broken ruled line, but also a stroke written that thin. Many write on the bottom line of a row, so a number runs
-    # into the row below but its own row keeps most of it; a piece starting at the top that reaches little further is
-    # the number above.
+    # Join the pieces of a faint stroke.
     pieces = cv2.connectedComponentsWithStats(cv2.morphologyEx(ink, cv2.MORPH_CLOSE, kernel(0.05 * h, 0.05 * h)))[2]
     top_band = 0.2 * h
+    # Pieces at most 3 px across are the remains of a broken ruled line, and those ending just below the top the
+    # number above, which runs into this row when written on its bottom line.
     written = sum(
         area
         for _, y, pw, ph, area in pieces[1:]

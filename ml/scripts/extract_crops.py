@@ -40,26 +40,28 @@ from scripts.ocr_models import OCR_MODELS
 
 logger = logging.getLogger(__name__)
 
-# A corrigendum is labelled from the last 510b: the `_correctie<n>` of the session that made it, or the first 510b
-# where the gemeentelijk stembureau made it before setting its counts.
 CORRIGENDUM_MODELS = {"Na14-1", "Na14-2-B1"}
-# Some gemeenten attach the original PV to a corrigendum, after it.
+"""A corrigendum is labelled from the last 510b: the `_correctie<n>` of the session that made it, or the first 510b
+where the gemeentelijk stembureau made it before setting its counts."""
 ATTACHED_MODELS = {"N10-1", "N10-2"}
-# The models that print the original count before each field.
+"""Some gemeenten attach the original PV to a corrigendum, after it."""
 PRINTED_ORIGINALS_MODELS = {"Na14-2-B1"}
-# The share of counts that are not 0 but blank above which a PV is left out; most PVs have none.
+"""The models that print the original count before each field."""
 MAX_BLANK_SHARE = 0.1
-# Gemeenten fill in the templates differently, so a candidate page tries each layout, and the one placing the most
-# candidates wins: faint row lines can cut a table of digit boxes short. Digit boxes are the more specific, so they
-# win a tie, as with a layout one row off, whose extra row falls past the last candidate.
+"""The share of counts that are not 0 but blank above which a PV is left out; most PVs have none."""
 CANDIDATE_DETECTORS = [BorderedTableDetector(), GrayColumnDetector(), GrayColumnDetector(level=200)]
+"""Each layout a candidate page tries, as gemeenten fill in the templates differently; the one placing the most wins.
+
+Faint row lines can cut a table of digit boxes short. Digit boxes are the more specific, so they win a tie, as with a
+layout one row off, whose extra row falls past the last candidate."""
 COUNT_DETECTOR = CountFieldDetector()
 CANDIDATES_PER_TABLE = 25
-# Many write on the bottom line of a row, so digits run into the row below, by up to a third of a row; seldom above.
 BOTTOM_PADDING = 0.35
-# A vote can run over the right border of its table, into empty paper or the margin of the next table. A count ends at
-# its label box, which is printed.
+"""Many write on the bottom line of a row, so digits run into the row below, by up to a third of a row; seldom above."""
 RIGHT_PADDING = 0.25
+"""A vote can run over the right border of its table, into empty paper or the margin of the next table.
+
+A count ends at its label box, which is printed."""
 
 COUNT_REASONS = {
     "A": "geldige stempassen",
@@ -173,9 +175,10 @@ def candidate_areas(
 
 
 def pick_detection(found: list[Placement]) -> Placement:
-    """The placement with most areas: a bordered table first, then a found right border over an estimated one, which
-    shaded rows can widen; a gray level finding more rows wins if its areas are as large, as a lower level can miss
-    one, but its border can also stop at a box line."""
+    """The placement with most areas, on a tie a bordered table first, then one with fewer estimated right borders.
+
+    Shaded rows can widen an estimated border. A gray level that numbers more rows wins only if its areas are as large:
+    the other level may have missed a row, or this one stopped at a box line."""
 
     def size(placement: Placement) -> tuple[float, ...]:
         return tuple(float(np.median([box[i] for _, box in placement.areas])) for i in (2, 3))

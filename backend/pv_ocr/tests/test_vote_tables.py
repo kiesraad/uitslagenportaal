@@ -227,8 +227,7 @@ def test_bordered_table_detector_ends_the_boxes_at_the_tables_own_border():
 
 
 def test_bordered_table_detector_keeps_one_table_of_two_runs_on_the_same_boxes():
-    # Both runs take the gap as a box; one goes on to the next table's border, the other to a line further on and down
-    # to a subtotal row. Moved, they are the same boxes.
+    """Two runs, ending at the next table's border and at a subtotal row's line, cover the same boxes once moved."""
     page = tables_with_a_gap()
     anchors = [(840, 600, 243, 25 * ROW), (840, 600, 263, 27 * ROW)]
 
@@ -442,7 +441,7 @@ def page_with_vertical_lines(lines: dict[int, int]) -> np.ndarray:
 
 
 def test_right_border_passes_a_cap_just_before_the_border():
-    # A digit-box line at 1190, the border at 1212 and the next table's left border at 1256, the cap at 1205.
+    """A digit-box line at 1190, the border at 1212 and the next table's left border at 1256, the cap at 1205."""
     page = page_with_vertical_lines({1190: 210, 1212: 170, 1256: 170})
 
     right = GrayColumnDetector.right_border(page, y0=700, y1=1700, x0=1150, cap=1205, x1=1400, box=30)
@@ -451,7 +450,7 @@ def test_right_border_passes_a_cap_just_before_the_border():
 
 
 def test_right_border_keeps_to_the_cap_before_a_darker_next_table():
-    # The border at 1202 and the next table's darker left border further on than `box`.
+    """The border at 1202 and the next table's darker left border further on than `box`."""
     page = page_with_vertical_lines({1202: 214, 1247: 190})
 
     right = GrayColumnDetector.right_border(page, y0=700, y1=1700, x0=1150, cap=1230, x1=1400, box=30)
@@ -460,7 +459,7 @@ def test_right_border_keeps_to_the_cap_before_a_darker_next_table():
 
 
 def test_right_border_ignores_a_cap_before_the_search():
-    # The border near the end of the search, where a slice to a cap before x0 would cut it off.
+    """The border near the end of the search, where a slice to a cap before x0 would cut it off."""
     page = page_with_vertical_lines({1395: 170})
 
     right = GrayColumnDetector.right_border(page, y0=700, y1=1700, x0=1150, cap=1140, x1=1400, box=30)
@@ -524,12 +523,12 @@ def test_is_blank_ignores_an_empty_digit_grid_lower_than_the_area():
 
 
 def test_is_blank_ignores_a_dark_digit_grid_lower_than_the_area():
-    # Too dark to pass for faint grid lines, so only their even spacing tells them from writing.
+    """Too dark to pass for faint grid lines, so only their even spacing tells them from writing."""
     assert is_blank(digit_grid_in_count_field(level=60))
 
 
 def test_is_blank_ignores_faint_lines_ending_on_the_ruled_lines_of_a_lower_grid():
-    # Unevenly spaced, so only where they end tells them from writing.
+    """Unevenly spaced, so only where they end tells them from writing."""
     crop = digit_grid_in_count_field((40, 118, 175, 231, 300))
 
     assert is_blank(crop)
@@ -575,7 +574,7 @@ def test_is_blank_takes_a_1_against_the_left_line_of_its_box_as_written():
 
 
 def test_is_blank_takes_a_1_a_pitch_from_only_one_line_as_written():
-    # One pitch from the border at 300, but off the pitch of the other lines.
+    """One pitch from the border at 300, but off the pitch of the other lines."""
     crop = candidate_row((20, 100, 180, 300))
     crop[10 : ROW - 10, 218:223] = 40
 
@@ -583,7 +582,8 @@ def test_is_blank_takes_a_1_a_pitch_from_only_one_line_as_written():
 
 
 def test_is_blank_takes_a_1_touching_the_bottom_edge_as_written():
-    # Lines found only in the first boxes, and the 1 on their pitch: with the edge as paper, it is shorter than a line.
+    """Lines found only in the first boxes, and the 1 on their pitch: with the edge as paper, it is shorter than a
+    line."""
     crop = candidate_row((0, 80, 160))
     crop[ROW - 38 :, 238:243] = 40
 
@@ -615,7 +615,7 @@ def test_is_blank_takes_a_wavering_1_on_the_pitch_of_the_digit_boxes_as_written(
 
 
 def test_is_blank_ignores_a_thick_border_crossing_the_area():
-    # Off the pitch of the digit boxes, so only being ruler-straight tells it from a 1.
+    """Off the pitch of the digit boxes, so only being ruler-straight tells it from a 1."""
     crop = candidate_row((40, 110, 180))
     crop[:, 265:271] = 120
 
@@ -684,7 +684,7 @@ def test_on_grid_takes_the_middle_of_three_unevenly_spaced_lines():
 
 
 def test_on_grid_needs_a_longer_row_to_count_the_border_at_the_edge():
-    # Two 1s of an 11 as far apart as the second is from the border.
+    """Two 1s of an 11 as far apart as the second is from the border."""
     assert not on_grid(131, [131, 171, 211], 32, inner=(13, 206))
     assert on_grid(52, [1, 52, 104, 158], 24, inner=(10, 156))
 
@@ -732,7 +732,7 @@ def test_split_merged_rows_keeps_a_row_of_another_height():
 
 
 def test_columns():
-    # Handwriting read into a description moves its start left; a box can be measured wrong either way.
+    """Handwriting read into a description moves its start left; a box can be measured wrong either way."""
     assert right_column([400, 560, 565, 570], 20) == 565
     assert main_column([400, 405, 410, 560], 20) == 405
 
@@ -746,7 +746,7 @@ def test_column_line_follows_the_slant_and_passes_over_wrong_positions():
 
 
 def test_column_line_keeps_a_short_list_from_tilting():
-    # Two of four boxes measured to the right, as on an admitted-voters page.
+    """Two of four boxes measured to the right, as on an admitted-voters page."""
     line = column_line([100, 185, 270, 355], [440, 461, 440, 464], 25)
 
     assert line[-1] - line[0] <= 0.02 * 255 + 1
@@ -803,7 +803,7 @@ def test_gray_column_detector_at_a_lower_level_separates_the_column_from_shaded_
 
 
 def test_gray_column_detector_reports_a_table_without_a_border_at_the_default_level_as_estimated():
-    # Shaded rows reach past the column, so at the default level they widen it and push the window off the border.
+    """Shaded rows reach past the column, so at the default level they widen it and push the window off the border."""
     page = table_with_shaded_rows(900, 1050)
 
     assert GrayColumnDetector().detect(page).estimated == 1
@@ -829,7 +829,7 @@ def left_table_right(detection) -> int:
 
 
 def test_gray_column_detector_ends_a_table_at_its_own_border_not_the_next_tables_left_border():
-    # Left table: solid left border, faint right border at 1000. Right table: its left border at 1150 is darker.
+    """Left table: solid left border, faint right border at 1000. Right table: its left border at 1150 is darker."""
     detection = GrayColumnDetector().detect(two_tables(1500, {300: 0, 1000: 214, 1150: 202, 1820: 150}))
 
     assert detection.estimated == 0
@@ -845,8 +845,8 @@ def test_gray_column_detector_ends_the_votes_at_the_tables_own_border_before_a_g
 
 
 def test_gray_column_detector_ends_a_table_at_the_border_it_shares_with_the_next():
-    # No gap: the row lines run through to the shared border at 990, so it is this table's own, and the solid box line
-    # before it is not. The right table's name column is narrower, so its gray column gives no cap.
+    """No gap: row lines run through to the shared border at 990; the right table's narrower name column gives no
+    cap."""
     page = blank_page()
     top, rows = 700, 12
     for left in (650, 1390):
@@ -865,8 +865,7 @@ def test_gray_column_detector_ends_a_table_at_the_border_it_shares_with_the_next
 
 
 def test_gray_column_detector_does_not_cap_a_table_whose_left_border_is_cut_off():
-    # Without a left border, the search reaches the page margin; the name column it gives is too narrow to tell where
-    # the next table starts, and would cap the search before the border at 1000.
+    """Without a left border, the cut-off name column would cap the search before the border at 1000."""
     detection = GrayColumnDetector().detect(two_tables(1600, {1000: 150, 1950: 150}))
 
     assert detection.estimated == 0

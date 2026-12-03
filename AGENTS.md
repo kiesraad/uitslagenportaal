@@ -51,6 +51,8 @@ domain rule, a non-obvious trade-off, a reason for doing it the awkward way.
   produced it: no "changed to…", "used to be…", "as requested", or references to a review
   remark or an earlier implementation. If a comment would read as stale a month from now,
   leave it out.
+- Document a Python constant or class attribute with a docstring on the line after it, not a
+  `#` comment, so IDEs show it.
 
 ## Layout
 
