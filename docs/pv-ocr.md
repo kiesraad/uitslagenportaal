@@ -196,8 +196,7 @@ holds its run ID in `training_run.json`, and the evaluation run of a trained rea
 `training_run_id`, with the model's hash from `dvc.lock` as `model_md5`.
 
 The model lives in the DVC output `data/models/<name>/`, pushed to the remote with the rest of the data; that is the
-source of truth. MLflow holds the training and evaluation runs only, without a model registry. Getting a model into
-production, for instance as an image holding the weights, pinned by digest, belongs to switching models (#515).
+source of truth. MLflow holds the training and evaluation runs only, without a model registry.
 
 Training on the full train split needs a GPU; on a CPU it is far too slow.
 
@@ -215,12 +214,13 @@ Steps 1, 2 and 7 use the [Scaleway CLI](https://github.com/scaleway/scaleway-cli
 on any Ubuntu GPU instance that takes cloud-init user data, so another provider only needs its own create and delete
 commands.
 
-1. **Create the instance**, with a security group that allows only inbound TCP 22: the MLflow port-forward of step 4
-   listens on `172.17.0.1`, and Linux accepts packets for that address on any interface. Check the console for the zones
-   that offer the type and have stock, preferably `nl-ams`, the region of the `uitslagenportaal-mlops` bucket, so the
-   data stays in one region. The image *Ubuntu Noble GPU OS 13 (NVIDIA)* comes with the NVIDIA driver and Docker set up
-   for the GPU; 125 GB is the system volume Scaleway recommends for it. The project's SSH keys are added to the
-   instance.
+1. **Add your SSH key to the project**: Log in to Scaleway and go to Project Dashboard → SSH keys, and make sure your 
+   key is added. These will get added to the instance automatically.
+2. **Create the instance**, with a security group that allows only inbound TCP 22 for SSH access. Check the console for
+   the zones that offer the type and have stock. The image *Ubuntu Noble GPU OS 13 (NVIDIA)* comes with the NVIDIA 
+   driver and Docker set up for the GPU; 125 GB is the system volume Scaleway recommends for it. If an image from a 
+   previous run is available it's a lot faster to use that one, it already contains most of the DVC data.
+   Either use the following commands or create one through Scaleway's console.
 
    ```bash
    ZONE=fr-par-2 TYPE=L4-1-24G BRANCH=$(git branch --show-current)
@@ -236,7 +236,7 @@ commands.
    be pushed, to `/root/uitslagenportaal`, adds a `docker-compose.override.yml` that passes the GPU to `ml` and tags the
    training run with the instance type, and builds the `ml` image. Keep secrets out of it: the instance's metadata
    service serves it to any process on the instance.
-2. **Wait for the setup and check the GPU.** `cloud-init status --wait` returns when the image is built; its output
+3. **Wait for the setup and check the GPU.** `cloud-init status --wait` returns when the image is built; its output
    is in `/var/log/cloud-init-output.log`. `nvidia-smi` should list the GPU, with a CUDA version of 13.0 or later for
    the torch build.
 
@@ -246,7 +246,7 @@ commands.
 
    If it reports an error, or `disabled` because the image ignored the user data, do on the instance by hand what
    [`ml/cloud-init.yaml`](../ml/cloud-init.yaml) does, skipping what already happened; `docker compose version`
-   should work, or install the Compose plugin first.
+   should work, or install the Compose plugin first. Note: copy the commands without leading spaces.
 
    ```bash
    apt-get update && apt-get install -y screen
@@ -269,7 +269,7 @@ commands.
    docker compose build ml
    ```
 
-3. **Set the DVC credentials** in the shell on the instance that step 5 starts `screen` from, as in
+4. **Set the DVC credentials** in the shell on the instance that step 5 starts `screen` from, as in
    [access to the DVC remote](#access-to-the-dvc-remote), so they are in no config file; the instance and its volumes
    are deleted afterwards. `read -rs` asks for the values and keeps them out of the shell history:
 
@@ -278,10 +278,10 @@ commands.
    read -rsp "Secret key: " AWS_SECRET_ACCESS_KEY && echo && export AWS_SECRET_ACCESS_KEY
    ```
 
-4. **Reach MLflow.** The server has no authentication, so it is only ever forwarded to the Docker bridge of the
-   instance, `172.17.0.1`, never to `0.0.0.0`. The instance forwards it itself, so your laptop needn't stay up during
+5. **Reach MLflow.** The server has no authentication, so it is only ever forwarded to the Docker bridge of the
+   instance, `172.17.0.1`, never to `0.0.0.0`. The instance forwards it itself, so your device needn't stay up during
    the run. It does so with the `mlflow-forwarder` service account of the `mlops` chart, which may port-forward in
-   the `mlops` namespace and do nothing else. On your laptop, give the instance a kubeconfig with a token that expires
+   the `mlops` namespace and do nothing else. On your device, give the instance a kubeconfig with a token that expires
    after two days and cannot be revoked before that. The API server must accept connections from the instance's IP:
 
    ```bash
@@ -297,8 +297,9 @@ commands.
    current-context: mlops
    EOF
    ```
-
-   On the instance, keep the port-forward running in a `screen` window of its own; the loop restarts it when the
+   
+   Note: copy the commands without leading spaces. 
+6. On the instance, keep the port-forward running in a `screen` window of its own; the loop restarts it when the
    connection drops:
 
    ```bash
@@ -310,7 +311,7 @@ commands.
    lost. Once the model is saved, an unreachable MLflow no longer fails the `train` stage, but the evaluation stages
    need it from the start.
 
-5. **Run the pipeline** in `screen` on the instance, so it survives a dropped SSH session. `Ctrl+a`, `d` detaches;
+7. **Run the pipeline** in `screen` on the instance, so it survives a dropped SSH session. `Ctrl+a`, `d` detaches;
    running `screen -dR train` again reattaches after logging in again.
 
    ```bash
@@ -327,7 +328,7 @@ commands.
    An interrupted `train` resumes from its last epoch in `data/train-checkpoints/<name>/`, which a successful run
    deletes; delete it yourself to start over, for instance after changing `train` params.
 
-6. **Bring the results back** to your clone: `dvc.lock`, `params.yaml` if an experiment changed it, and the
+8. **Bring the results back** to your clone: `dvc.lock`, `params.yaml` if an experiment changed it, and the
    `metrics.json` of each reader. New files only show in `git diff` once added with `--intent-to-add`. From the root
    of your clone:
 
@@ -335,9 +336,10 @@ commands.
    ssh root@<ip> 'cd uitslagenportaal && git add --intent-to-add ml/data/evaluation && git diff' | git apply
    ```
 
-7. **Delete the instance** with its volumes and IP, and check that nothing is left:
+9. **Delete the instance** with its volumes and IP, and check that nothing is left:
 
    ```bash
    scw instance server delete <server-id> with-volumes=all with-ip=true force-shutdown=true zone=$ZONE
    scw instance server list zone=$ZONE; scw block volume list zone=$ZONE
    ```
+   Optionally create an image before deletion, so it's easy to create a new instance with the data already checked out.
