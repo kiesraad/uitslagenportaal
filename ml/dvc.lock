@@ -47,8 +47,8 @@ stages:
       size: 22390
     - path: ../backend/pv_ocr/utils/vote_tables.py
       hash: md5
-      md5: 918b01c0b27f15210c86b89300ca1bd5
-      size: 49417
+      md5: 2439d3567ea6e9f360ac3415b3917b41
+      size: 49069
     - path: data/orientations.json
       hash: md5
       md5: b25881a4a05c94652a558c08592e4564
@@ -64,8 +64,8 @@ stages:
       size: 4005029
     - path: scripts/extract_crops.py
       hash: md5
-      md5: 7e3ae691f5f3efa56d716009d4cf415a
-      size: 19340
+      md5: 811f19b8440967d36a5b96ae8e46a922
+      size: 19376
     - path: scripts/ocr_models.py
       hash: md5
       md5: be8398a71b27a57d238fd2ad7bb05419
