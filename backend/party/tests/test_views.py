@@ -2,7 +2,7 @@ import pytest
 from rest_framework.test import APIRequestFactory
 
 from election.models import VoteCount
-from election.tests.factories import ContestFactory, ElectionFactory
+from election.tests.factories import ContestFactory, ElectionConfigFactory, ElectionFactory
 from mainsite.models import RegionCategory
 from mainsite.utils.eml_type import EmlType
 from party.tests.factories import CandidateFactory, PartyFactory
@@ -32,7 +32,7 @@ def test_party_result_matrix_requires_query_params():
 
 @pytest.mark.django_db
 def test_party_result_matrix_returns_404_for_unknown_party():
-    election = ElectionFactory()
+    election = ElectionFactory(election_config__category="WS")
     csb = RegionFactory(election=election, region_category=RegionCategory.WATERSCHAP)
 
     response = CSBPartyResultMatrixView.as_view()(_matrix_request(election.slug, "unknown-party", csb.slug))
@@ -54,7 +54,7 @@ def test_party_result_matrix_returns_404_for_unknown_csb():
 
 @pytest.mark.django_db
 def test_party_result_matrix_selects_party_for_specific_election():
-    election_config = ElectionFactory().election_config
+    election_config = ElectionConfigFactory(category="WS")
     election_a = ElectionFactory(election_config=election_config, subcategory="WSA")
     election_b = ElectionFactory(election_config=election_config, subcategory="WSB")
     party_a = PartyFactory(election=election_a, registered_name="Same List")
@@ -68,8 +68,35 @@ def test_party_result_matrix_selects_party_for_specific_election():
 
 
 @pytest.mark.django_db
+def test_party_result_matrix_finds_the_csb_when_another_region_shares_its_slug():
+    election = ElectionFactory(election_config__category="WS")
+    party = PartyFactory(election=election)
+    csb = RegionFactory(election=election, region_category=RegionCategory.WATERSCHAP, region_name="Alpha")
+    RegionFactory(
+        election=election, region_category=RegionCategory.GEMEENTE, region_name="Alpha", region_number=csb.region_number
+    )
+
+    response = CSBPartyResultMatrixView.as_view()(_matrix_request(election.slug, party.slug, csb.slug))
+
+    assert response.status_code == 200
+    assert response.data["csb"] == {"region_name": csb.region_name, "slug": csb.slug}
+
+
+@pytest.mark.django_db
+def test_party_result_matrix_returns_404_when_slug_only_matches_a_non_csb_region():
+    election = ElectionFactory(election_config__category="WS")
+    party = PartyFactory(election=election)
+    gemeente = RegionFactory(election=election, region_category=RegionCategory.GEMEENTE)
+
+    response = CSBPartyResultMatrixView.as_view()(_matrix_request(election.slug, party.slug, gemeente.slug))
+
+    assert response.status_code == 404
+    assert response.data["csb"] == "CSB not found for this election."
+
+
+@pytest.mark.django_db
 def test_party_result_matrix_returns_candidate_votes_per_gemeente():
-    election = ElectionFactory()
+    election = ElectionFactory(election_config__category="WS")
     contest = ContestFactory(election=election)
     party = PartyFactory(election=election)
     csb = RegionFactory(
@@ -196,7 +223,7 @@ def test_party_result_matrix_returns_candidate_votes_per_gemeente():
 @pytest.mark.django_db
 def test_party_result_matrix_shows_one_row_per_candidate_across_kieskringen():
     """With several kieskringen the columns are the kieskringen, and a candidate on each kieskring's list is one row."""
-    election = ElectionFactory()
+    election = ElectionFactory(election_config__category="TK")
     party = PartyFactory(election=election)
     staat = RegionFactory(election=election, region_category=RegionCategory.STAAT, region_name="Nederland")
     rotterdam = RegionFactory(
