@@ -35,8 +35,17 @@ jobs:
           curl -sSfL "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
             | tar -xz -C /usr/local/bin kubeconform
 
-      # The subcharts are not in git; Chart.lock pins what gets fetched.
+      # The subcharts are not in git; Chart.lock pins what gets fetched. Caching them spares the
+      # GitHub release downloads, which fail intermittently with "618 jwt:expired".
+      - id: chart-cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            k8s-config/monitoring/charts
+            k8s-config/mlops/charts
+          key: helm-charts-${{ hashFiles('k8s-config/monitoring/Chart.lock', 'k8s-config/mlops/Chart.lock') }}
       - name: Build chart dependencies
+        if: steps.chart-cache.outputs.cache-hit != 'true'
         run: |
           helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
           helm repo add grafana https://grafana.github.io/helm-charts

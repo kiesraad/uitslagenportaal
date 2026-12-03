@@ -32,17 +32,14 @@ spec:
           command: ["celery", "-A", "mainsite", "worker", "--loglevel=INFO"]
           envFrom:
             {{- include "uitslagenportaal.backendEnvFrom" . | nindent 12 }}
-          # Use a shell to be able to use $(VAR) expansion.
+          # The worker touches a heartbeat file while it consumes; see mainsite/celery.py.
           livenessProbe:
             exec:
-              command:
-                - sh
-                - -c
-                - celery -A mainsite inspect ping --destination "celery@$(hostname)" --timeout 5
-            initialDelaySeconds: 10
-            # Restart after about 3 minutes of failures
+              command: [sh, /app/bin/celery-liveness.sh]
+            initialDelaySeconds: 30
             periodSeconds: 60
-            timeoutSeconds: 5
+            timeoutSeconds: 2
+            # Restart after three failed checks, a minute apart
             failureThreshold: 3
           resources:
             {{- toYaml .Values.celery.worker.resources | nindent 12 }}

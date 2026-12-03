@@ -32,6 +32,9 @@ repository layout and conventions, and [CONTRIBUTING.md](CONTRIBUTING.md) for ho
 
 No `.env` file is required for Docker development. Database and backend settings are configured in `docker-compose.yml` and passed to the containers automatically (`DB_HOST=db`, etc.).
 
+The API response cache is off by default (`API_CACHE_TIMEOUT=0`), so changes show up straight away during development;
+the Helm chart turns it on through `backend.apiCacheTimeout` (600 seconds).
+
 ### Election data (`.data`)
 
 Put EML XML fixture files on your machine in:
