@@ -1,4 +1,4 @@
-jobs: 8
+jobs: 6
 extract_crops:
   # The share of blank crops saved, corrigenda aside; it must leave enough for split.blank.
   blank: 0.2
