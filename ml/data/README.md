@@ -11,15 +11,15 @@ docker compose exec ml dvc pull                                 # everything
 docker compose exec ml dvc pull data/testdata/GR2026/0228-ede   # part of a directory
 ```
 
-| Path                | Contents                                                   | Made by          |
-|---------------------|------------------------------------------------------------|------------------|
-| `testdata/`         | PVs, mostly scanned, with the 510b EMLs                    | hand, `dvc add`  |
-| `tocs.json`         | The table of contents of each PV in `testdata/`, or `null` | `toc` stage      |
-| `orientations.json` | The rotation of each vote page of the OCR models           | `orientations`   |
-| `crops/`            | A crop of each handwritten number, with its 510b value     | `extract_crops`  |
-| `split/`            | The crops for training, validation and testing             | `split`          |
-| `models/`           | The trained number readers                                 | `train`          |
-| `evaluation/`       | The scores of each number reader on the test split         | `evaluate`       |
+| Path                | Contents                                                   | Made by                      |
+|---------------------|------------------------------------------------------------|------------------------------|
+| `testdata/`         | PVs, mostly scanned, with the 510b EMLs                    | hand, `dvc add`              |
+| `tocs.json`         | The table of contents of each PV in `testdata/`, or `null` | `toc` stage                  |
+| `orientations.json` | The rotation of each vote page of the OCR models           | `orientations`               |
+| `crops/`            | A crop of each handwritten number, with its 510b value     | `extract_crops`              |
+| `split/`            | The crops for training, validation and testing             | `split`                      |
+| `models/`           | The trained number readers                                 | `train_hf`, `train_crnn`     |
+| `evaluation/`       | The scores of each number reader on the test split         | `evaluate`, `attention_maps` |
 
 ## testdata
 
@@ -166,9 +166,11 @@ stembureau, which differs from what the stembureau wrote in about 5% of them, ne
 
 ## models
 
-The `train` stage writes a fine-tuned model to `models/<name>/`, `name` being `train.name` in `params.yaml`: the
+The `train_hf` stage writes a fine-tuned model to `models/<name>/`, `name` being `train_hf.name` in `params.yaml`: the
 weights, the processor that prepares a crop for them, and `training_run.json` with the ID of its MLflow run. This
 folder is the model; MLflow logs only how it was trained. `TrOCRReader` loads it by its path as the `checkpoint`.
+The `train_crnn` stage writes a CRNN to `models/<variant>/` for each variant in `train_crnn.variants`: `config.json`,
+`model.safetensors`, `temperature.json` and `training_run.json`, loaded by `CRNNReader`.
 [pv-ocr.md](../../docs/pv-ocr.md#training-a-number-reader) describes the training.
 
 ## evaluation

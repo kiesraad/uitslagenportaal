@@ -144,12 +144,12 @@ stages:
     deps:
     - path: ../backend/pv_ocr/readers/__init__.py
       hash: md5
-      md5: 7f3e3502280befca1ff14a2b8e8cc124
-      size: 1589
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
     - path: ../backend/pv_ocr/readers/trocr.py
       hash: md5
-      md5: 8a177c65adca308b3bec33ed2bfda9e2
-      size: 3193
+      md5: a4ecdac4ef9a5b147d32aa6d5d098158
+      size: 2893
     - path: ../backend/pv_ocr/utils/ocr.py
       hash: md5
       md5: 7404c4ef81371bd4fd516fd17d3559c2
@@ -165,12 +165,12 @@ stages:
       size: 5677439
     - path: scripts/evaluate.py
       hash: md5
-      md5: 3d784ed5a5bae59028301eaada98acae
-      size: 12015
+      md5: b9a4c8986efddcb3bc0d6e54794051a5
+      size: 12008
     - path: scripts/tracking.py
       hash: md5
-      md5: 100f04c8ac08d06202a6c81638d89f00
-      size: 1326
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
     params:
       params.yaml:
         evaluate.macro-min-crops: 200
@@ -207,12 +207,12 @@ stages:
     deps:
     - path: ../backend/pv_ocr/readers/__init__.py
       hash: md5
-      md5: 7f3e3502280befca1ff14a2b8e8cc124
-      size: 1589
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
     - path: ../backend/pv_ocr/readers/trocr.py
       hash: md5
-      md5: 8a177c65adca308b3bec33ed2bfda9e2
-      size: 3193
+      md5: a4ecdac4ef9a5b147d32aa6d5d098158
+      size: 2893
     - path: ../backend/pv_ocr/utils/ocr.py
       hash: md5
       md5: 7404c4ef81371bd4fd516fd17d3559c2
@@ -228,12 +228,12 @@ stages:
       size: 5677439
     - path: scripts/evaluate.py
       hash: md5
-      md5: 3d784ed5a5bae59028301eaada98acae
-      size: 12015
+      md5: b9a4c8986efddcb3bc0d6e54794051a5
+      size: 12008
     - path: scripts/tracking.py
       hash: md5
-      md5: 100f04c8ac08d06202a6c81638d89f00
-      size: 1326
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
     params:
       params.yaml:
         evaluate.macro-min-crops: 200
@@ -264,14 +264,14 @@ stages:
       hash: md5
       md5: 0ddb5faed65b53e9979555ed084cdd9b
       size: 1313
-  train:
+  train_hf:
     cmd: python -m scripts.train_hf data/split data/crops 
       data/models/trocr-base-finetuned
     deps:
     - path: ../backend/pv_ocr/readers/__init__.py
       hash: md5
-      md5: 7f3e3502280befca1ff14a2b8e8cc124
-      size: 1589
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
     - path: ../backend/pv_ocr/utils/ocr.py
       hash: md5
       md5: 7404c4ef81371bd4fd516fd17d3559c2
@@ -288,15 +288,15 @@ stages:
       nfiles: 3
     - path: scripts/tracking.py
       hash: md5
-      md5: 100f04c8ac08d06202a6c81638d89f00
-      size: 1326
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
     - path: scripts/train_hf.py
       hash: md5
-      md5: e011611262f8de1466a6f77cca39ac27
-      size: 8283
+      md5: ddc285280310f5dc7684b0056503d49e
+      size: 8294
     params:
       params.yaml:
-        train:
+        train_hf:
           name: trocr-base-finetuned
           checkpoint: microsoft/trocr-base-handwritten
           revision: eaacaf452b06415df8f10bb6fad3a4c11e609406
@@ -320,12 +320,12 @@ stages:
     deps:
     - path: ../backend/pv_ocr/readers/__init__.py
       hash: md5
-      md5: 7f3e3502280befca1ff14a2b8e8cc124
-      size: 1589
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
     - path: ../backend/pv_ocr/readers/trocr.py
       hash: md5
-      md5: 8a177c65adca308b3bec33ed2bfda9e2
-      size: 3193
+      md5: a4ecdac4ef9a5b147d32aa6d5d098158
+      size: 2893
     - path: ../backend/pv_ocr/utils/ocr.py
       hash: md5
       md5: 7404c4ef81371bd4fd516fd17d3559c2
@@ -346,12 +346,12 @@ stages:
       size: 5677439
     - path: scripts/evaluate.py
       hash: md5
-      md5: 3d784ed5a5bae59028301eaada98acae
-      size: 12015
+      md5: b9a4c8986efddcb3bc0d6e54794051a5
+      size: 12008
     - path: scripts/tracking.py
       hash: md5
-      md5: 100f04c8ac08d06202a6c81638d89f00
-      size: 1326
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
     params:
       params.yaml:
         evaluate.macro-min-crops: 200
@@ -389,12 +389,12 @@ stages:
     deps:
     - path: ../backend/pv_ocr/readers/__init__.py
       hash: md5
-      md5: 7f3e3502280befca1ff14a2b8e8cc124
-      size: 1589
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
     - path: ../backend/pv_ocr/readers/trocr.py
       hash: md5
-      md5: 8a177c65adca308b3bec33ed2bfda9e2
-      size: 3193
+      md5: a4ecdac4ef9a5b147d32aa6d5d098158
+      size: 2893
     - path: ../backend/pv_ocr/utils/ocr.py
       hash: md5
       md5: 7404c4ef81371bd4fd516fd17d3559c2
@@ -415,12 +415,12 @@ stages:
       size: 5677439
     - path: scripts/evaluate.py
       hash: md5
-      md5: 3d784ed5a5bae59028301eaada98acae
-      size: 12015
+      md5: b9a4c8986efddcb3bc0d6e54794051a5
+      size: 12008
     - path: scripts/tracking.py
       hash: md5
-      md5: 100f04c8ac08d06202a6c81638d89f00
-      size: 1326
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
     params:
       params.yaml:
         evaluate.macro-min-crops: 200
@@ -458,12 +458,12 @@ stages:
     deps:
     - path: ../backend/pv_ocr/readers/__init__.py
       hash: md5
-      md5: 7f3e3502280befca1ff14a2b8e8cc124
-      size: 1589
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
     - path: ../backend/pv_ocr/readers/trocr.py
       hash: md5
-      md5: 8a177c65adca308b3bec33ed2bfda9e2
-      size: 3193
+      md5: a4ecdac4ef9a5b147d32aa6d5d098158
+      size: 2893
     - path: ../backend/pv_ocr/utils/ocr.py
       hash: md5
       md5: 7404c4ef81371bd4fd516fd17d3559c2
@@ -479,12 +479,12 @@ stages:
       size: 5677439
     - path: scripts/evaluate.py
       hash: md5
-      md5: 3d784ed5a5bae59028301eaada98acae
-      size: 12015
+      md5: b9a4c8986efddcb3bc0d6e54794051a5
+      size: 12008
     - path: scripts/tracking.py
       hash: md5
-      md5: 100f04c8ac08d06202a6c81638d89f00
-      size: 1326
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
     params:
       params.yaml:
         evaluate.macro-min-crops: 200
@@ -522,12 +522,12 @@ stages:
     deps:
     - path: ../backend/pv_ocr/readers/__init__.py
       hash: md5
-      md5: 7f3e3502280befca1ff14a2b8e8cc124
-      size: 1589
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
     - path: ../backend/pv_ocr/readers/trocr.py
       hash: md5
-      md5: 8a177c65adca308b3bec33ed2bfda9e2
-      size: 3193
+      md5: a4ecdac4ef9a5b147d32aa6d5d098158
+      size: 2893
     - path: ../backend/pv_ocr/utils/ocr.py
       hash: md5
       md5: 7404c4ef81371bd4fd516fd17d3559c2
@@ -543,12 +543,12 @@ stages:
       size: 5677439
     - path: scripts/evaluate.py
       hash: md5
-      md5: 3d784ed5a5bae59028301eaada98acae
-      size: 12015
+      md5: b9a4c8986efddcb3bc0d6e54794051a5
+      size: 12008
     - path: scripts/tracking.py
       hash: md5
-      md5: 100f04c8ac08d06202a6c81638d89f00
-      size: 1326
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
     params:
       params.yaml:
         evaluate.macro-min-crops: 200

@@ -113,15 +113,17 @@ directory. `docker compose exec ml dvc pull` fetches it, about 9 GB for the test
 
 `ml/dvc.yaml` defines the stages, each rerun only when its dependencies or params changed; paths are in `ml/data/`:
 
-| Stage                     | Reads                                         | Writes               |
-|---------------------------|-----------------------------------------------|----------------------|
-| `toc`                     | `testdata/`, the TOC code                     | `tocs.json`          |
-| `orientations`            | `testdata/`, `tocs.json`                      | `orientations.json`  |
-| `extract_crops`           | `testdata/`, `tocs.json`, `orientations.json` | `crops/`             |
-| `split`                   | `crops/`                                      | `split/`             |
-| `train`                   | `split/`, `crops/`                            | `models/<name>/`     |
-| `evaluate@<name>`         | `split/test.csv`, `crops/`, the reader code   | `evaluation/<name>/` |
-| `evaluate_trained@<name>` | as `evaluate`, and the model in `models/`     | `evaluation/<name>/` |
+| Stage                     | Reads                                          | Writes                                 |
+|---------------------------|------------------------------------------------|----------------------------------------|
+| `toc`                     | `testdata/`, the TOC code                      | `tocs.json`                            |
+| `orientations`            | `testdata/`, `tocs.json`                       | `orientations.json`                    |
+| `extract_crops`           | `testdata/`, `tocs.json`, `orientations.json`  | `crops/`                               |
+| `split`                   | `crops/`                                       | `split/`                               |
+| `train_hf`                | `split/`, `crops/`                             | `models/<name>/`                       |
+| `train_crnn@<name>`       | `split/`, `crops/`                             | `models/<name>/`                       |
+| `attention_maps`          | `models/crnn-attention/`, `split/validate.csv` | `evaluation/crnn-attention/attention/` |
+| `evaluate@<name>`         | `split/test.csv`, `crops/`, the reader code    | `evaluation/<name>/`                   |
+| `evaluate_trained@<name>` | as `evaluate`, and the model in `models/`      | `evaluation/<name>/`                   |
 
 `toc` is a full table-of-contents pass over the test set; it depends on `pv_toc.py` and `pv_classifier.py` in the
 backend, so changing those reruns it. `orientations` stores the rotation of each page `extract_crops` reads, found
@@ -175,6 +177,9 @@ kubectl -n mlops port-forward --address 127.0.0.1,172.17.0.1 svc/mlflow 5005:80 
 
 The UI is at <http://localhost:5005>.
 
+`CRNNReader` (`crnn`) reads a model of the `train_crnn` stage. It is small enough to evaluate on a CPU, and reads its
+confidence as the probability of its digits summed over every CTC alignment.
+
 To add a reader, subclass `NumberReader`, register it in `READERS` in `pv_ocr/readers/__init__.py`, and add an entry
 to `evaluate.readers` with `reader` set to its name and its options beside it. Its dependencies go in the `ml` group
 and are imported in its own module, so the application does not load them. Hugging Face checkpoints are kept
@@ -182,21 +187,31 @@ in the `huggingface_cache` volume between containers.
 
 #### Training a number reader
 
-The `train` stage fine-tunes the checkpoint in `train` of `ml/params.yaml`, at its pinned `revision`, on the `text` column
+The `train_hf` stage fine-tunes the checkpoint in `train_hf` of `ml/params.yaml`, at its pinned `revision`, on the `text` column
 of `split/train.csv`. After each epoch it reads a fixed sample of `validate-crops` crops of `split/validate.csv` with
 digits alone allowed, as a `digits_only` reader does, keeps the epoch with the highest exact match, and stops after
 `patience` epochs without a better one. It writes that model with its processor to `data/models/<name>/`, which
 `TrOCRReader` loads as its `checkpoint`. The readers in `evaluate.trained` score such a model; their stage,
 `evaluate_trained`, depends on the model folder, so a new model is evaluated again. Try a variant with
-`dvc exp run -S train.learning-rate=5e-5`.
+`dvc exp run -S train_hf.learning-rate=5e-5`.
 
-The training run is logged to MLflow in the experiment `number-reader-training`, with the `train` params, the hash of
+The training run is logged to MLflow in the experiment `number-reader-training`, with the `train_hf` params, the hash of
 `data/split`, the GPU and the instance type, and per epoch the loss and the validation exact match. The model folder
 holds its run ID in `training_run.json`, and the evaluation run of a trained reader carries it as the tag
 `training_run_id`, with the model's hash from `dvc.lock` as `model_md5`.
 
 The model lives in the DVC output `data/models/<name>/`, pushed to the remote with the rest of the data; that is the
 source of truth. MLflow holds the training and evaluation runs only, without a model registry.
+
+The `train_crnn` stage trains a CRNN from scratch instead, once per entry in `train_crnn.variants`, as
+`train_crnn@<name>`; each takes the `train_crnn.defaults` it does not set. The variants differ in how the CNN's rows of
+features are collapsed: `attention` weighs them per column, so a column can follow its digits rather than the row below,
+and `flatten` projects them all. It trains on augmented crops (`scripts/augment.py`): strokes of other crops pasted at
+the edges, a moved crop box, slight rotation, shear and scaling, thicker, thinner or fainter ink, blur and noise. It
+keeps the epoch of the best macro exact match over the models on the whole validate split, fits the `temperature.json`
+of its confidence there, and resumes as `train_hf` does. The `attention_maps` stage renders where `crnn-attention` looks in
+a sample of validate crops, read correctly and misread, and logs it to its training run. Compare the variants with
+`evaluate_trained@crnn-attention` and `evaluate_trained@crnn-flatten`.
 
 Training on the full train split needs a GPU; on a CPU it is far too slow.
 
@@ -206,7 +221,7 @@ Train on a GPU instance created for the run and deleted afterwards: it is billed
 compute capability 7.5 or newer (Turing and later) works, but take one with bf16 tensor cores (Ampere or later),
 since `train_hf.py` trains in bf16 whenever CUDA is available. Of Scaleway's types, the L4-1-24G is the cheapest that
 fits; the L40S-1-48G is the fallback when L4 is out of stock, and an H100 is faster at a higher hourly price. Older
-types such as the P100 do not work: CUDA 13 dropped them. The default `train.batch-size` fits in 24 GB; on a
+types such as the P100 do not work: CUDA 13 dropped them. The default `train_hf.batch-size` fits in 24 GB; on a
 smaller GPU, lower it. The `ml` image holds PyPI's torch, built for CUDA 13, so the same locked dependencies run on a
 laptop's CPU and on the GPU; the CUDA libraries make the image about 7.7 GB.
 
@@ -308,7 +323,7 @@ commands.
    ```
 
    During training, the Trainer logs to MLflow in the background, and what it logs while MLflow is unreachable is
-   lost. Once the model is saved, an unreachable MLflow no longer fails the `train` stage, but the evaluation stages
+   lost. Once the model is saved, an unreachable MLflow no longer fails the `train_hf` stage, but the evaluation stages
    need it from the start.
 
 7. **Run the pipeline** in `screen` on the instance, so it survives a dropped SSH session. `Ctrl+a`, `d` detaches;
@@ -320,13 +335,14 @@ commands.
    docker compose up -d ml
    docker compose exec ml python -c "import torch; print(torch.cuda.get_device_name())"
    docker compose exec ml dvc pull
-   docker compose exec ml dvc repro train evaluate_trained evaluate
+   docker compose exec ml dvc repro train_hf train_crnn attention_maps evaluate_trained evaluate
    docker compose exec ml dvc metrics show
    docker compose exec ml dvc push
    ```
 
-   An interrupted `train` resumes from its last epoch in `data/train-checkpoints/<name>/`, which a successful run
-   deletes; delete it yourself to start over, for instance after changing `train` params.
+   An interrupted `train_hf` or `train_crnn` resumes from its last epoch in `data/train-checkpoints/<name>/`, which a
+   successful run deletes; delete it yourself to start over, for instance after changing `train_hf` or `train_crnn`
+   params.
 
 8. **Bring the results back** to your clone: `dvc.lock`, `params.yaml` if an experiment changed it, and the
    `metrics.json` of each reader. New files only show in `git diff` once added with `--intent-to-add`. From the root

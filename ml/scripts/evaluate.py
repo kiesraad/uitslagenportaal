@@ -12,7 +12,7 @@ from matplotlib.figure import Figure
 from PIL import Image
 from pv_ocr.readers import get_reader
 
-from scripts.tracking import set_experiment, set_tags, split_md5, stage_out_md5
+from scripts.tracking import locked_out_md5, set_experiment, set_tags, split_md5
 
 EXPERIMENT = "number-readers"
 BATCH = 256  # crops opened and read at a time, between progress logs
@@ -241,7 +241,7 @@ def main():
         if args.reader in params["trained"]:
             checkpoint = reader_config["checkpoint"]
             training_run = json.loads((Path(checkpoint) / "training_run.json").read_text())
-            set_tags({"training_run_id": training_run["run_id"], "model_md5": stage_out_md5("train", checkpoint)})
+            set_tags({"training_run_id": training_run["run_id"], "model_md5": locked_out_md5(checkpoint)})
         mlflow.log_params(
             {
                 **reader_config,

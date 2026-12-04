@@ -30,5 +30,11 @@ def stage_out_md5(stage: str, path: str) -> str | None:
     return next((out["md5"] for out in outs if out["path"] == path), None)
 
 
+def locked_out_md5(path: str) -> str | None:
+    """The md5 dvc.lock holds for output `path`, of whichever stage writes it, as `stage_out_md5`."""
+    stages = yaml.safe_load(Path("dvc.lock").read_text())["stages"].values()
+    return next((out["md5"] for stage in stages for out in stage.get("outs", []) if out["path"] == path), None)
+
+
 def split_md5() -> str | None:
     return stage_out_md5("split", "data/split")

@@ -49,8 +49,8 @@ stages:
     - split.random-seed
     outs:
     - data/split
-  train:
-    cmd: python -m scripts.train_hf data/split data/crops data/models/${train.name}
+  train_hf:
+    cmd: python -m scripts.train_hf data/split data/crops data/models/${train_hf.name}
     deps:
     - data/split
     - data/crops
@@ -59,9 +59,43 @@ stages:
     - ../backend/pv_ocr/readers/__init__.py
     - ../backend/pv_ocr/utils/ocr.py
     params:
-    - train
+    - train_hf
     outs:
-    - data/models/${train.name}
+    - data/models/${train_hf.name}
+  train_crnn:
+    foreach: ${train_crnn.variants}
+    do:
+      cmd: python -m scripts.train_crnn data/split data/crops data/models/${key} --variant ${key}
+      deps:
+      - data/split
+      - data/crops
+      - scripts/train_crnn.py
+      - scripts/augment.py
+      - scripts/tracking.py
+      - scripts/ocr_models.py
+      - ../backend/pv_ocr/readers/__init__.py
+      - ../backend/pv_ocr/readers/crnn.py
+      params:
+      - train_crnn.defaults
+      - train_crnn.variants.${key}
+      outs:
+      - data/models/${key}
+  attention_maps:
+    cmd: >-
+      python -m scripts.attention_maps data/models/crnn-attention data/split/validate.csv data/crops
+      data/evaluation/crnn-attention/attention
+    deps:
+    - data/models/crnn-attention
+    - data/split/validate.csv
+    - data/crops
+    - scripts/attention_maps.py
+    - scripts/tracking.py
+    - ../backend/pv_ocr/readers/__init__.py
+    - ../backend/pv_ocr/readers/crnn.py
+    params:
+    - attention_maps
+    outs:
+    - data/evaluation/crnn-attention/attention
   evaluate:
     foreach: ${evaluate.readers}
     do:
@@ -72,7 +106,7 @@ stages:
       - scripts/evaluate.py
       - scripts/tracking.py
       - ../backend/pv_ocr/readers/__init__.py
-      - ../backend/pv_ocr/readers/trocr.py
+      - ../backend/pv_ocr/readers/${item.reader}.py
       - ../backend/pv_ocr/utils/ocr.py
       params:
       - evaluate.pages
@@ -99,7 +133,7 @@ stages:
       - scripts/evaluate.py
       - scripts/tracking.py
       - ../backend/pv_ocr/readers/__init__.py
-      - ../backend/pv_ocr/readers/trocr.py
+      - ../backend/pv_ocr/readers/${item.reader}.py
       - ../backend/pv_ocr/utils/ocr.py
       params:
       - evaluate.pages
