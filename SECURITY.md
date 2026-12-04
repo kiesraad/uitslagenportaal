@@ -1,10 +1,10 @@
 # Beveiliging
 
-Bij de Kiesraad vinden we beveiliging belangrijk. Alle meldingen met betrekking tot beveiliging zijn daarom uiteraard welkom.
+Bij de Kiesraad vinden we beveiliging erg belangrijk. Alle meldingen met betrekking tot beveiliging zijn daarom uiteraard welkom.
  
 ## Status van het project
 
-⚠️  Op dit moment is dit project in de opstart fase, en niet bedoeld voor actief gebruik. 🚧
+⚠️  Op dit moment is dit project in de opstartfase, en niet bedoeld voor actief gebruik. 🚧
 
 
 ## Een beveiligingsprobleem melden

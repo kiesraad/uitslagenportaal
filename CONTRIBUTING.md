@@ -1,12 +1,12 @@
 # Bijdragen
 
-Dank je wel voor je interesse in het Uitslagenportaal! We ontwikkelen het Uitslagenportaal open source omdat dit de transparantie bevordert. We zijn altijd nieuwsgierig naar nieuwe perspectieven of invalshoeken, dus alle bijdragen zijn welkom.
+Dank je wel voor je interesse in het Uitslagenportaal! We ontwikkelen het Uitslagenportaal open source, omdat dit de transparantie van de ontwikkeling bevordert. We zijn altijd nieuwsgierig naar nieuwe perspectieven of invalshoeken, dus alle bijdragen zijn welkom. Lees hieronder hoe je kunt bijdragen.
 
-Voor de duidelijkheid: de Kiesraad heeft concrete plannen en doelstellingen met het Uitslagenportaal, en die zijn leidend. Hierdoor is het goed mogelijk dat een waardevolle bijdrage uit de community toch niet kan worden meegenomen, omdat we anders beloofde dingen niet op tijd waar kunnen maken.
+Voor de duidelijkheid: de Kiesraad heeft vastgestelde plannen en doelstellingen voor het Uitslagenportaal die leidend zijn. Hierdoor is het mogelijk dat een waardevolle bijdrage uit de community niet kan worden meegenomen, omdat we anders onze beloftes niet op tijd waar kunnen maken.
 
 # Status
 
-⚠️  Op dit moment is dit project in de opstart fase 🚧
+⚠️  Op dit moment is dit project in de opstartfase 🚧
 
 Hierdoor is het te vroeg voor concrete bijdragen aan de broncode. 
 
