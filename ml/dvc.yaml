@@ -50,11 +50,11 @@ stages:
     outs:
     - data/split
   train:
-    cmd: python -m scripts.train data/split data/crops data/models/${train.name}
+    cmd: python -m scripts.train_hf data/split data/crops data/models/${train.name}
     deps:
     - data/split
     - data/crops
-    - scripts/train.py
+    - scripts/train_hf.py
     - scripts/tracking.py
     - ../backend/pv_ocr/readers/__init__.py
     - ../backend/pv_ocr/utils/ocr.py

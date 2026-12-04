@@ -204,7 +204,7 @@ Training on the full train split needs a GPU; on a CPU it is far too slow.
 
 Train on a GPU instance created for the run and deleted afterwards: it is billed per hour, also when idle. Any GPU of
 compute capability 7.5 or newer (Turing and later) works, but take one with bf16 tensor cores (Ampere or later),
-since `train.py` trains in bf16 whenever CUDA is available. Of Scaleway's types, the L4-1-24G is the cheapest that
+since `train_hf.py` trains in bf16 whenever CUDA is available. Of Scaleway's types, the L4-1-24G is the cheapest that
 fits; the L40S-1-48G is the fallback when L4 is out of stock, and an H100 is faster at a higher hourly price. Older
 types such as the P100 do not work: CUDA 13 dropped them. The default `train.batch-size` fits in 24 GB; on a
 smaller GPU, lower it. The `ml` image holds PyPI's torch, built for CUDA 13, so the same locked dependencies run on a

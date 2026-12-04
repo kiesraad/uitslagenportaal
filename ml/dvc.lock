@@ -265,7 +265,7 @@ stages:
       md5: 0ddb5faed65b53e9979555ed084cdd9b
       size: 1313
   train:
-    cmd: python -m scripts.train data/split data/crops 
+    cmd: python -m scripts.train_hf data/split data/crops 
       data/models/trocr-base-finetuned
     deps:
     - path: ../backend/pv_ocr/readers/__init__.py
@@ -290,7 +290,7 @@ stages:
       hash: md5
       md5: 100f04c8ac08d06202a6c81638d89f00
       size: 1326
-    - path: scripts/train.py
+    - path: scripts/train_hf.py
       hash: md5
       md5: e011611262f8de1466a6f77cca39ac27
       size: 8283
