@@ -26,8 +26,8 @@ from scripts.tracking import set_experiment, set_tags, split_md5
 
 EXPERIMENT = "number-reader-training"
 MAX_NEW_TOKENS = 8  # as `TrOCRReader` generates
-# Outside the stage's out, which DVC deletes before a run, so an interrupted run resumes; git ignores it.
 CHECKPOINT_ROOT = Path("data/train-checkpoints")
+"""Outside the stage's out, which DVC deletes before a run, so an interrupted run resumes; git ignores it."""
 
 logger = logging.getLogger(__name__)
 

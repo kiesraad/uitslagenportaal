@@ -292,8 +292,8 @@ stages:
       size: 1664
     - path: scripts/train_hf.py
       hash: md5
-      md5: ddc285280310f5dc7684b0056503d49e
-      size: 8294
+      md5: aa415d49eb3b41065f169523ebb5c482
+      size: 8298
     params:
       params.yaml:
         train_hf:

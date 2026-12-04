@@ -149,23 +149,23 @@ def test_trocr_reader_reads_temperature_of_checkpoint(trocr, tmp_path):
     assert all((scores == 2.0).all() for scores in reader.model.scores)
 
 
-def test_checkpoint_temperature_defaults_to_1(tmp_path):
+def test_resolve_temperature_defaults_to_1(tmp_path):
     assert readers.resolve_temperature(str(tmp_path)) == 1.0
 
 
-def test_checkpoint_temperature_reads_file(tmp_path):
+def test_resolve_temperature_reads_file(tmp_path):
     (tmp_path / "temperature.json").write_text(json.dumps({"temperature": 2.5}))
 
     assert readers.resolve_temperature(str(tmp_path)) == 2.5
 
 
-def test_checkpoint_temperature_param_overrides_file(tmp_path):
+def test_resolve_temperature_param_overrides_file(tmp_path):
     (tmp_path / "temperature.json").write_text(json.dumps({"temperature": 2.5}))
 
     assert readers.resolve_temperature(str(tmp_path), 0.5) == 0.5
 
 
-def test_checkpoint_temperature_rejects_non_positive(tmp_path):
+def test_resolve_temperature_rejects_non_positive(tmp_path):
     with pytest.raises(ValueError, match="temperature must be positive"):
         readers.resolve_temperature(str(tmp_path), 0)
 
@@ -232,7 +232,7 @@ def test_crnn_rejects_unknown_height_pooling(crnn):
         crnn.CRNN("max")
 
 
-def test_preprocess_scales_to_height_and_whole_frames(crnn):
+def test_normalise_crop_scales_to_height_and_whole_frames(crnn):
     # 45 px wide at 64 high: 11.25 frames, rounded to 11.
     assert crnn.normalise_crop(Image.new("L", (45, 64))).shape == (1, 64, 44)
     # Half the height: the aspect ratio is kept.
@@ -240,11 +240,11 @@ def test_preprocess_scales_to_height_and_whole_frames(crnn):
 
 
 @pytest.mark.parametrize(("width", "expected"), [(8, 32), (1000, 384)])
-def test_preprocess_clamps_width(crnn, width, expected):
+def test_normalise_crop_clamps_width(crnn, width, expected):
     assert crnn.normalise_crop(Image.new("L", (width, 64))).shape[-1] == expected
 
 
-def test_preprocess_makes_ink_high_and_paper_low(crnn):
+def test_normalise_crop_makes_ink_high_and_paper_low(crnn):
     image = Image.new("L", (100, 64), 220)
     image.paste(30, (40, 10, 60, 50))
 
@@ -254,7 +254,7 @@ def test_preprocess_makes_ink_high_and_paper_low(crnn):
     assert pixels[0, 2, 5] == pytest.approx(0.0)
 
 
-def test_preprocess_does_not_amplify_noise_of_blank_crop(crnn):
+def test_normalise_crop_does_not_amplify_noise_of_blank_crop(crnn):
     import numpy as np
 
     rng = np.random.default_rng(0)
@@ -264,32 +264,32 @@ def test_preprocess_does_not_amplify_noise_of_blank_crop(crnn):
     assert pixels.max() < 0.25
 
 
-def test_preprocess_of_uniform_crop_is_all_paper(crnn):
+def test_normalise_crop_of_uniform_crop_is_all_paper(crnn):
     assert crnn.normalise_crop(Image.new("L", (100, 64), 180)).abs().max() == 0
 
 
-def test_beam_decode_of_all_blank_frames_is_empty(crnn):
+def test_beam_search_digits_of_all_blank_frames_is_empty(crnn):
     assert crnn.beam_search_digits(frame_log_probs(crnn, [0] * 6), 6) == ""
 
 
-def test_beam_decode_reads_digits(crnn):
+def test_beam_search_digits_reads_digits(crnn):
     # Classes are the digit plus one.
     assert crnn.beam_search_digits(frame_log_probs(crnn, [0, 4, 4, 0, 6]), 5) == "35"
 
 
-def test_beam_decode_keeps_repeated_digit_apart_with_blank(crnn):
+def test_beam_search_digits_keeps_repeated_digit_apart_with_blank(crnn):
     assert crnn.beam_search_digits(frame_log_probs(crnn, [2, 0, 2, 1]), 4) == "110"
 
 
-def test_beam_decode_merges_repeated_digit_without_blank(crnn):
+def test_beam_search_digits_merges_repeated_digit_without_blank(crnn):
     assert crnn.beam_search_digits(frame_log_probs(crnn, [2, 2, 0, 3]), 4) == "12"
 
 
-def test_beam_decode_ignores_frames_past_length(crnn):
+def test_beam_search_digits_ignores_frames_past_length(crnn):
     assert crnn.beam_search_digits(frame_log_probs(crnn, [2, 0, 3, 4]), 2) == "1"
 
 
-def test_beam_decode_reads_at_most_4_digits(crnn):
+def test_beam_search_digits_reads_at_most_4_digits(crnn):
     import torch
 
     # Six digits are written, so a reading within the limit must be an unlikely one.
@@ -301,17 +301,17 @@ def test_beam_decode_reads_at_most_4_digits(crnn):
     assert crnn.text_log_probability(log_probs[:, None], torch.tensor([11]), [reading]).exp().item() < 1e-3
 
 
-def test_beam_decode_has_no_leading_zero(crnn):
+def test_beam_search_digits_has_no_leading_zero(crnn):
     reading = crnn.beam_search_digits(frame_log_probs(crnn, [1, 0, 2, 0, 3]), 5)
 
     assert not reading.startswith("0")
 
 
-def test_beam_decode_reads_lone_zero(crnn):
+def test_beam_search_digits_reads_lone_zero(crnn):
     assert crnn.beam_search_digits(frame_log_probs(crnn, [1, 0, 0]), 3) == "0"
 
 
-def test_sequence_log_prob_sums_valid_alignments(crnn):
+def test_text_log_probability_sums_valid_alignments(crnn):
     import math
 
     import torch
@@ -327,7 +327,7 @@ def test_sequence_log_prob_sums_valid_alignments(crnn):
     assert result.item() == pytest.approx(math.log(p1 * pb + pb * p1 + p1 * p1))
 
 
-def test_sequence_log_prob_is_infinite_when_frames_cannot_hold_text(crnn):
+def test_text_log_probability_is_infinite_when_frames_cannot_hold_text(crnn):
     import torch
 
     log_probs = torch.full((2, 1, crnn.CTC_CLASSES), 1 / crnn.CTC_CLASSES).log()

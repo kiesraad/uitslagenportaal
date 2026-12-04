@@ -16,7 +16,8 @@ from scripts.tracking import set_experiment
 
 EXPERIMENT = "number-reader-training"
 """The experiment of the training run the maps are logged to."""
-BATCH = 64
+BATCH_SIZE = 64
+"""The crops read at a time."""
 GRID_COLUMNS = 4
 
 logger = logging.getLogger(__name__)
@@ -35,8 +36,8 @@ def get_args():
 def attention_per_crop(model: CRNN, rows: list[dict], crops: Path) -> list[dict]:
     """Per row, its preprocessed crop, the digits read and the `(4, frames)` attention weights."""
     results = []
-    for start in range(0, len(rows), BATCH):
-        batch = rows[start : start + BATCH]
+    for start in range(0, len(rows), BATCH_SIZE):
+        batch = rows[start : start + BATCH_SIZE]
         pixels = []
         for row in batch:
             with Image.open(crops / row["path"]) as image:

@@ -11,15 +11,15 @@ docker compose exec ml dvc pull                                 # everything
 docker compose exec ml dvc pull data/testdata/GR2026/0228-ede   # part of a directory
 ```
 
-| Path                | Contents                                                   | Made by                      |
-|---------------------|------------------------------------------------------------|------------------------------|
-| `testdata/`         | PVs, mostly scanned, with the 510b EMLs                    | hand, `dvc add`              |
-| `tocs.json`         | The table of contents of each PV in `testdata/`, or `null` | `toc` stage                  |
-| `orientations.json` | The rotation of each vote page of the OCR models           | `orientations`               |
-| `crops/`            | A crop of each handwritten number, with its 510b value     | `extract_crops`              |
-| `split/`            | The crops for training, validation and testing             | `split`                      |
-| `models/`           | The trained number readers                                 | `train_hf`, `train_crnn`     |
-| `evaluation/`       | The scores of each number reader on the test split         | `evaluate`, `attention_maps` |
+| Path                | Contents                                                                   | Made by                      |
+|---------------------|----------------------------------------------------------------------------|------------------------------|
+| `testdata/`         | PVs, mostly scanned, with the 510b EMLs                                    | hand, `dvc add`              |
+| `tocs.json`         | The table of contents of each PV in `testdata/`, or `null`                 | `toc` stage                  |
+| `orientations.json` | The rotation of each vote page of the OCR models                           | `orientations`               |
+| `crops/`            | A crop of each handwritten number, with its 510b value                     | `extract_crops`              |
+| `split/`            | The crops for training, validation and testing                             | `split`                      |
+| `models/`           | The trained number readers                                                 | `train_hf`, `train_crnn`     |
+| `evaluation/`       | The scores of each number reader on the test split, and the attention maps | `evaluate`, `attention_maps` |
 
 ## testdata
 

@@ -23,7 +23,7 @@ MIN_CROP_WIDTH = 32
 MAX_CROP_WIDTH = 384
 """Wider crops are squeezed to it."""
 MIN_INK_CONTRAST = 32
-"""The least difference between paper and ink stretched to full contrast, so a blank crop's noise is not."""
+"""The least paper-to-ink difference that is stretched to full contrast, so a blank crop's noise stays faint."""
 CTC_CLASSES = 11
 """The CTC blank as class 0, then the digits 0 to 9."""
 MAX_DIGITS = 4
@@ -61,7 +61,7 @@ def frame_counts(widths: torch.Tensor) -> torch.Tensor:
 class ResidualBlock(nn.Module):
     """Two 3×3 convolutions, the first with `stride`, plus a shortcut that passes the input around them. The shortcut
     gives the input and the training signal a direct path through the block, which keeps a stack of them trainable
-    from scratch."""
+    from scratch; it is a 1×1 convolution, as the input has another size and number of features than the output."""
 
     def __init__(self, inputs: int, outputs: int, stride: int | tuple[int, int]):
         super().__init__()
@@ -74,7 +74,6 @@ class ResidualBlock(nn.Module):
             nn.Conv2d(outputs, outputs, 3, 1, 1, bias=False),
             nn.BatchNorm2d(outputs),
         )
-        # A 1×1 convolution, as the input has another size and number of features than the output.
         self.shortcut = nn.Sequential(nn.Conv2d(inputs, outputs, 1, stride, bias=False), nn.BatchNorm2d(outputs))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -116,8 +115,8 @@ class CRNN(nn.Module):
         # A frame alone sees only a slice of a digit; the bidirectional LSTM gives each frame the frames left and right
         # of it, so it can tell a 1 from the stem of a 4 and where one digit ends and the next begins.
         self.lstm = nn.LSTM(256, 192, num_layers=2, bidirectional=True, dropout=0.25)
-        # Per frame, a score for the CTC blank and each digit; CTC turns them into digits by dropping the blanks and
-        # merging repeats, so the model never has to say which pixels a digit spans.
+        # Per frame, a score for the CTC blank and each digit; CTC turns them into digits by merging repeats and then
+        # dropping the blanks, so the model never has to say which pixels a digit spans.
         self.classifier = nn.Linear(2 * 192, CTC_CLASSES)
 
     def forward(self, pixels: torch.Tensor, widths: torch.Tensor, return_attention: bool = False):

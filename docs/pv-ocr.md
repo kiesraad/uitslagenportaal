@@ -187,31 +187,31 @@ in the `huggingface_cache` volume between containers.
 
 #### Training a number reader
 
-The `train_hf` stage fine-tunes the checkpoint in `train_hf` of `ml/params.yaml`, at its pinned `revision`, on the `text` column
-of `split/train.csv`. After each epoch it reads a fixed sample of `validate-crops` crops of `split/validate.csv` with
-digits alone allowed, as a `digits_only` reader does, keeps the epoch with the highest exact match, and stops after
-`patience` epochs without a better one. It writes that model with its processor to `data/models/<name>/`, which
-`TrOCRReader` loads as its `checkpoint`. The readers in `evaluate.trained` score such a model; their stage,
-`evaluate_trained`, depends on the model folder, so a new model is evaluated again. Try a variant with
-`dvc exp run -S train_hf.learning-rate=5e-5`.
+The `train_hf` stage fine-tunes the checkpoint in `train_hf` of `ml/params.yaml`, at its pinned `revision`, on the
+`text` column of `split/train.csv`. After each epoch it reads a fixed sample of `validate-crops` crops of
+`split/validate.csv` with digits alone allowed, as a `digits_only` reader does, keeps the epoch with the highest exact
+match, and stops after `patience` epochs without a better one. It writes that model with its processor to
+`data/models/<name>/`, which `TrOCRReader` loads as its `checkpoint`. The readers in `evaluate.trained` score such a
+model; their stage, `evaluate_trained`, depends on the model folder, so a new model is evaluated again. Try a variant
+with `dvc exp run -S train_hf.learning-rate=5e-5`.
 
-The training run is logged to MLflow in the experiment `number-reader-training`, with the `train_hf` params, the hash of
-`data/split`, the GPU and the instance type, and per epoch the loss and the validation exact match. The model folder
-holds its run ID in `training_run.json`, and the evaluation run of a trained reader carries it as the tag
-`training_run_id`, with the model's hash from `dvc.lock` as `model_md5`.
+The training run is logged to MLflow in the experiment `number-reader-training`, with the `train_hf` params as
+`train.<name>`, the hash of `data/split`, the GPU and the instance type, and per epoch the loss and the validation exact
+match. The model folder holds its run ID in `training_run.json`, and the evaluation run of a trained reader carries it
+as the tag `training_run_id`, with the model's hash from `dvc.lock` as `model_md5`.
 
 The model lives in the DVC output `data/models/<name>/`, pushed to the remote with the rest of the data; that is the
 source of truth. MLflow holds the training and evaluation runs only, without a model registry.
 
 The `train_crnn` stage trains a CRNN from scratch instead, once per entry in `train_crnn.variants`, as
 `train_crnn@<name>`; each takes the `train_crnn.defaults` it does not set. The variants differ in how the CNN's rows of
-features are collapsed: `attention` weighs them per column, so a column can follow its digits rather than the row below,
-and `flatten` projects them all. It trains on augmented crops (`scripts/augment.py`): strokes of other crops pasted at
-the edges, a moved crop box, slight rotation, shear and scaling, thicker, thinner or fainter ink, blur and noise. It
-keeps the epoch of the best macro exact match over the models on the whole validate split, fits the `temperature.json`
-of its confidence there, and resumes as `train_hf` does. The `attention_maps` stage renders where `crnn-attention` looks in
-a sample of validate crops, read correctly and misread, and logs it to its training run. Compare the variants with
-`evaluate_trained@crnn-attention` and `evaluate_trained@crnn-flatten`.
+features are collapsed: `attention` weighs them per frame, so a frame can follow its digits rather than the row below,
+and `flatten` projects them all. It trains mostly on augmented crops (`scripts/augment.py`): strokes of other crops
+pasted at the edges, a moved crop box, on some slight rotation, shear and scaling, thicker, thinner or fainter ink, blur
+and noise. It keeps the epoch of the best macro exact match over the models on the whole validate split, fits the
+`temperature.json` of its confidence there, and resumes as `train_hf` does. The `attention_maps` stage renders where
+`crnn-attention` looks in a sample of validate crops, read correctly and misread, and logs it to its training run.
+Compare the variants with `evaluate_trained@crnn-attention` and `evaluate_trained@crnn-flatten`.
 
 Training on the full train split needs a GPU; on a CPU it is far too slow.
 
@@ -335,7 +335,7 @@ commands.
    docker compose up -d ml
    docker compose exec ml python -c "import torch; print(torch.cuda.get_device_name())"
    docker compose exec ml dvc pull
-   docker compose exec ml dvc repro train_hf train_crnn attention_maps evaluate_trained evaluate
+   docker compose exec ml dvc repro
    docker compose exec ml dvc metrics show
    docker compose exec ml dvc push
    ```

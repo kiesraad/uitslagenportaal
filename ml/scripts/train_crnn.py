@@ -26,7 +26,7 @@ from torch import nn
 from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 from torch.utils.data import DataLoader
 
-from scripts.augment import augment
+from scripts.augment import AUGMENT_CHANCE, augment
 from scripts.ocr_models import OCR_MODELS
 from scripts.tracking import set_experiment, set_tags, split_md5
 
@@ -77,7 +77,8 @@ class Crops(torch.utils.data.Dataset):
         if self.augmented:
             # Seeded from torch's generator, which the DataLoader seeds per worker and epoch.
             rng = np.random.default_rng(int(torch.randint(2**62, ())))
-            image = augment(image, self.load_image(int(rng.integers(len(self)))), rng)
+            if rng.random() < AUGMENT_CHANCE:
+                image = augment(image, self.load_image(int(rng.integers(len(self)))), rng)
         return normalise_crop(Image.fromarray(image)), self.rows[index]["text"]
 
 

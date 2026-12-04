@@ -6,21 +6,26 @@ their position and tilt."""
 import cv2
 import numpy as np
 
+AUGMENT_CHANCE = 0.8
+"""The chance a training crop is augmented at all; the rest train as they are, like the crops the model will read."""
 NEIGHBOUR_PASTE_CHANCE = 0.3
 """The chance of each paste of another crop's strokes: below, above and at the right."""
-ROW_BELOW_BAND = (0.2, 0.35)
-"""The share of the height pasted into the bottom band, from the top of another crop: the row below, which digits
-written on the bottom line run into."""
-ROW_ABOVE_BAND = (0.05, 0.15)
-"""The share of the height pasted into the top, from the bottom of another crop: strokes running down from the row
-above."""
-RIGHT_NEIGHBOUR_BAND = (0.1, 0.3)
+ROW_BELOW_HEIGHT_RANGE = (0.2, 0.35)
+"""The height of the strip pasted into the bottom, as a share of the crop's, from the top of another crop: the row
+below, which digits written on the bottom line run into."""
+ROW_ABOVE_HEIGHT_RANGE = (0.05, 0.15)
+"""The height of the strip pasted into the top, as a share of the crop's, from the bottom of another crop: strokes
+running down from the row above."""
+RIGHT_NEIGHBOUR_WIDTH_RANGE = (0.1, 0.3)
 """The width pasted into the right margin, as a share of the height, from the left of another crop: a neighbouring
 table's vote."""
-MAX_BOX_JITTER = 0.06
+MAX_BOX_JITTER_SHARE = 0.06
 """The most each side of the crop box moves in or out, as a share of the height."""
+GEOMETRY_CHANCE = 0.5
+"""The chance an augmented crop is rotated, sheared and scaled."""
 MAX_ROTATION_DEGREES = 3
-MAX_SHEAR = 0.3
+MAX_SHEAR = 0.2
+"""About 11° of slant either way."""
 SCALE_RANGE = (0.85, 1.15)
 FADE_CHANCE = 0.3
 FADE_GAMMA_RANGE = (0.4, 1.0)
@@ -38,21 +43,22 @@ def paste_neighbours(image: np.ndarray, other: np.ndarray, rng: np.random.Genera
     other = cv2.resize(other, (max(1, round(other.shape[1] * height / other.shape[0])), height))
     image = image.copy()
     if rng.random() < NEIGHBOUR_PASTE_CHANCE:
-        band = max(1, round(rng.uniform(*ROW_BELOW_BAND) * height))
+        band = max(1, round(rng.uniform(*ROW_BELOW_HEIGHT_RANGE) * height))
         image[-band:] = np.minimum(image[-band:], cv2.resize(other[:band], (width, band)))
     if rng.random() < NEIGHBOUR_PASTE_CHANCE:
-        band = max(1, round(rng.uniform(*ROW_ABOVE_BAND) * height))
+        band = max(1, round(rng.uniform(*ROW_ABOVE_HEIGHT_RANGE) * height))
         image[:band] = np.minimum(image[:band], cv2.resize(other[-band:], (width, band)))
     if rng.random() < NEIGHBOUR_PASTE_CHANCE:
-        band = min(width, other.shape[1], max(1, round(rng.uniform(*RIGHT_NEIGHBOUR_BAND) * height)))
+        band = min(width, other.shape[1], max(1, round(rng.uniform(*RIGHT_NEIGHBOUR_WIDTH_RANGE) * height)))
         image[:, -band:] = np.minimum(image[:, -band:], other[:, :band])
     return image
 
 
 def jitter_crop_box(image: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    """`image` with each side moved in or out by up to MAX_BOX_JITTER of its height; paper fills what is added."""
+    """`image` with each side moved in or out by up to MAX_BOX_JITTER_SHARE of its height; paper fills what is added."""
     height, width = image.shape
-    top, bottom, left, right = rng.integers(-round(MAX_BOX_JITTER * height), round(MAX_BOX_JITTER * height) + 1, size=4)
+    jitter = round(MAX_BOX_JITTER_SHARE * height)
+    top, bottom, left, right = rng.integers(-jitter, jitter + 1, size=4)
     grown = cv2.copyMakeBorder(
         image, max(top, 0), max(bottom, 0), max(left, 0), max(right, 0), cv2.BORDER_CONSTANT, value=paper_level(image)
     )
@@ -60,7 +66,9 @@ def jitter_crop_box(image: np.ndarray, rng: np.random.Generator) -> np.ndarray:
 
 
 def rotate_shear_scale(image: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    """`image` rotated, sheared and scaled about its centre, at the same size."""
+    """`image` rotated, sheared and scaled about its centre, at the same size, at GEOMETRY_CHANCE."""
+    if rng.random() >= GEOMETRY_CHANCE:
+        return image
     height, width = image.shape
     angle = np.radians(rng.uniform(-MAX_ROTATION_DEGREES, MAX_ROTATION_DEGREES))
     rotation = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
