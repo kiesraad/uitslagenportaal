@@ -2,30 +2,30 @@
   "all": {
     "crops": 2384,
     "pages": 300,
-    "exact_match": 0.9735738255033557,
-    "page_exact_match": 0.8833333333333333,
+    "exact_match": 0.972734899328859,
+    "page_exact_match": 0.88,
     "blank_exact_match": 1.0,
-    "written_exact_match": 0.9724529951902056,
+    "written_exact_match": 0.9715784871010057,
     "blank_recall": 0.979381443298969,
     "blank_precision": 0.8189655172413793,
-    "ece": 0.008121644973367334,
-    "confusion_1_7": 0.0021668472372697724,
+    "ece": 0.006617118087253412,
+    "confusion_1_7": 0.0,
     "confusion_7_1": 0.0,
     "digit_error_rate": 0.02931034482758621
   },
   "N10-1": {
     "crops": 1204,
     "pages": 95,
-    "exact_match": 0.9933554817275747,
-    "page_exact_match": 0.9578947368421052,
+    "exact_match": 0.9908637873754153,
+    "page_exact_match": 0.9473684210526315,
     "blank_exact_match": 1.0,
-    "written_exact_match": 0.9930434782608696,
+    "written_exact_match": 0.9904347826086957,
     "blank_recall": 0.9629629629629629,
     "blank_precision": 0.9454545454545454,
-    "ece": 0.00880554355557178,
+    "ece": 0.006272526253695474,
     "confusion_1_7": 0.0,
     "confusion_7_1": 0.0,
-    "digit_error_rate": 0.00649772579597141
+    "digit_error_rate": 0.008452535760728241
   },
   "N10-2": {
     "crops": 285,
@@ -33,10 +33,10 @@
     "exact_match": 0.8421052631578947,
     "page_exact_match": 0.7473684210526316,
     "written_exact_match": 0.8421052631578947,
-    "ece": 0.08639576765790326,
-    "confusion_1_7": 0.00819672131147541,
+    "ece": 0.07948444675196677,
+    "confusion_1_7": 0.0,
     "confusion_7_1": 0.0,
-    "digit_error_rate": 0.095873786407767
+    "digit_error_rate": 0.09333333333333338
   },
   "Na14-1": {
     "crops": 5,
@@ -44,19 +44,19 @@
     "exact_match": 1.0,
     "page_exact_match": 1.0,
     "written_exact_match": 1.0,
-    "ece": 0.06724280118942261,
+    "ece": 0.07045804262161255,
     "confusion_1_7": 0.0,
     "digit_error_rate": 0.0
   },
   "Na14-2-B1": {
     "crops": 24,
     "pages": 12,
-    "exact_match": 0.875,
+    "exact_match": 0.9166666666666666,
     "page_exact_match": 0.9166666666666666,
-    "written_exact_match": 0.875,
-    "ece": 0.0697439735134443,
+    "written_exact_match": 0.9166666666666666,
+    "ece": 0.06797471518317859,
     "confusion_1_7": 0.0,
-    "digit_error_rate": 0.13953488372093026
+    "digit_error_rate": 0.11627906976744184
   },
   "Na31-2-B1": {
     "crops": 866,
@@ -67,8 +67,8 @@
     "written_exact_match": 0.991494532199271,
     "blank_recall": 1.0,
     "blank_precision": 0.7049180327868853,
-    "ece": 0.009031193533064875,
-    "confusion_1_7": 0.0030581039755351682,
+    "ece": 0.008032628522183559,
+    "confusion_1_7": 0.0,
     "confusion_7_1": 0.0,
     "digit_error_rate": 0.006560449859418949
   },
@@ -77,12 +77,12 @@
     "blank_exact_match": 1.0,
     "blank_precision": 0.8251862891207153,
     "blank_recall": 0.9814814814814814,
-    "confusion_1_7": 0.003751608429003526,
+    "confusion_1_7": 0.0,
     "confusion_7_1": 0.0,
-    "digit_error_rate": 0.036310654021052456,
-    "ece": 0.03474416824884664,
-    "exact_match": 0.9424592013359571,
-    "page_exact_match": 0.8809210526315789,
-    "written_exact_match": 0.942214424539345
+    "digit_error_rate": 0.03611543965116019,
+    "ece": 0.031263200509281934,
+    "exact_match": 0.9416286365519039,
+    "page_exact_match": 0.8774122807017544,
+    "written_exact_match": 0.9413448593219537
   }
 }
