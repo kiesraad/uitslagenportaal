@@ -66,7 +66,8 @@ def jitter_crop_box(image: np.ndarray, rng: np.random.Generator) -> np.ndarray:
 
 
 def rotate_shear_scale(image: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    """`image` rotated, sheared and scaled about its centre, at the same size, at GEOMETRY_CHANCE."""
+    """`image` rotated, sheared and scaled about its centre, at GEOMETRY_CHANCE: at the same height, widened with paper
+    so neither side is cut off."""
     if rng.random() >= GEOMETRY_CHANCE:
         return image
     height, width = image.shape
@@ -75,11 +76,13 @@ def rotate_shear_scale(image: np.ndarray, rng: np.random.Generator) -> np.ndarra
     shear = np.array([[1, rng.uniform(-MAX_SHEAR, MAX_SHEAR)], [0, 1]])
     matrix = rotation @ shear * rng.uniform(*SCALE_RANGE)
     centre = np.array([width / 2, height / 2])
-    affine = np.hstack([matrix, (centre - matrix @ centre)[:, None]])
+    corners = matrix @ (np.array([[0, width, 0, width], [0, 0, height, height]]) - centre[:, None]) + centre[:, None]
+    left, right = min(corners[0].min(), 0), max(corners[0].max(), width)
+    affine = np.hstack([matrix, (centre - matrix @ centre - [left, 0])[:, None]])
     return cv2.warpAffine(
         image,
         affine,
-        (width, height),
+        (int(np.ceil(right - left)), height),
         flags=cv2.INTER_LINEAR,
         borderMode=cv2.BORDER_CONSTANT,
         borderValue=paper_level(image),
