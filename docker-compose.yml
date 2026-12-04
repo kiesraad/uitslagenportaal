@@ -87,6 +87,8 @@ services:
       target: ml
     profiles:
       - ml
+    # The training data loader's workers pass batches through /dev/shm, which Docker limits to 64 MB.
+    shm_size: 1gb
     environment:
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}

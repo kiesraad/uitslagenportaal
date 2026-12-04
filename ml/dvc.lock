@@ -13,8 +13,8 @@ stages:
       size: 22390
     - path: data/testdata
       hash: md5
-      md5: e0df9223047589dc9f982906a4727984.dir
-      size: 9105348710
+      md5: 55509b6ffed6856b7bce7cac0db4fa89.dir
+      size: 9105350681
       nfiles: 3938
     - path: scripts/determine_tocs.py
       hash: md5
@@ -23,8 +23,8 @@ stages:
     outs:
     - path: data/tocs.json
       hash: md5
-      md5: 68be9ad432b8af9c3bdc2218e7b2b1dd
-      size: 4005027
+      md5: 8c099f4ee81b7162585149fb863edbce
+      size: 4005029
   extract_crops:
     cmd: python -m scripts.extract_crops data/testdata data/tocs.json 
       data/orientations.json data/crops
@@ -47,25 +47,25 @@ stages:
       size: 22390
     - path: ../backend/pv_ocr/utils/vote_tables.py
       hash: md5
-      md5: 918b01c0b27f15210c86b89300ca1bd5
-      size: 49417
+      md5: 2439d3567ea6e9f360ac3415b3917b41
+      size: 49069
     - path: data/orientations.json
       hash: md5
-      md5: d8bd8a6f2f489e8d989e378709c16bd8
-      size: 581930
+      md5: b25881a4a05c94652a558c08592e4564
+      size: 581932
     - path: data/testdata
       hash: md5
-      md5: e0df9223047589dc9f982906a4727984.dir
-      size: 9105348710
+      md5: 55509b6ffed6856b7bce7cac0db4fa89.dir
+      size: 9105350681
       nfiles: 3938
     - path: data/tocs.json
       hash: md5
-      md5: 68be9ad432b8af9c3bdc2218e7b2b1dd
-      size: 4005027
+      md5: 8c099f4ee81b7162585149fb863edbce
+      size: 4005029
     - path: scripts/extract_crops.py
       hash: md5
-      md5: 7e3ae691f5f3efa56d716009d4cf415a
-      size: 19340
+      md5: 811f19b8440967d36a5b96ae8e46a922
+      size: 19376
     - path: scripts/ocr_models.py
       hash: md5
       md5: be8398a71b27a57d238fd2ad7bb05419
@@ -76,21 +76,21 @@ stages:
     outs:
     - path: data/crops
       hash: md5
-      md5: 47608ffe36258e314394e9ed9dd2fe9e.dir
-      size: 2442900501
-      nfiles: 282914
+      md5: 2069afe3da720ce0cf01c3f60e4dbf01.dir
+      size: 2442968776
+      nfiles: 282922
   split:
     cmd: python -m scripts.split data/crops data/split
     deps:
     - path: data/crops
       hash: md5
-      md5: 47608ffe36258e314394e9ed9dd2fe9e.dir
-      size: 2442900501
-      nfiles: 282914
+      md5: 2069afe3da720ce0cf01c3f60e4dbf01.dir
+      size: 2442968776
+      nfiles: 282922
     - path: scripts/split.py
       hash: md5
-      md5: 8e60488b9e51e29b9db791d5c1890e4f
-      size: 5596
+      md5: e42aaa72e6f5f0261ab248f16a50d908
+      size: 5736
     params:
       params.yaml:
         split.blank: 0.05
@@ -101,8 +101,8 @@ stages:
     outs:
     - path: data/split
       hash: md5
-      md5: 65d7482f12c02f5ca6244adbfe1dcd91.dir
-      size: 44185833
+      md5: 4cdc4e99fadfe3e8aa0bd0fef77a6a0b.dir
+      size: 44245502
       nfiles: 3
   orientations:
     cmd: python -m scripts.determine_orientations data/testdata data/tocs.json 
@@ -118,13 +118,13 @@ stages:
       size: 1742
     - path: data/testdata
       hash: md5
-      md5: e0df9223047589dc9f982906a4727984.dir
-      size: 9105348710
+      md5: 55509b6ffed6856b7bce7cac0db4fa89.dir
+      size: 9105350681
       nfiles: 3938
     - path: data/tocs.json
       hash: md5
-      md5: 68be9ad432b8af9c3bdc2218e7b2b1dd
-      size: 4005027
+      md5: 8c099f4ee81b7162585149fb863edbce
+      size: 4005029
     - path: scripts/determine_orientations.py
       hash: md5
       md5: 154bb2d26ab14d0ce0ca359a3d6df499
@@ -136,37 +136,41 @@ stages:
     outs:
     - path: data/orientations.json
       hash: md5
-      md5: d8bd8a6f2f489e8d989e378709c16bd8
-      size: 581930
+      md5: b25881a4a05c94652a558c08592e4564
+      size: 581932
   evaluate@trocr-base:
     cmd: python -m scripts.evaluate data/split/test.csv data/crops 
       data/evaluation/trocr-base --reader trocr-base
     deps:
     - path: ../backend/pv_ocr/readers/__init__.py
       hash: md5
-      md5: 81f9a3f81eecc4c8a2befb5e7570b334
-      size: 1165
+      md5: 7f3e3502280befca1ff14a2b8e8cc124
+      size: 1589
     - path: ../backend/pv_ocr/readers/trocr.py
       hash: md5
-      md5: 2133a83224526bf4f6d6ea9d45ed6bf4
-      size: 2069
+      md5: 8a177c65adca308b3bec33ed2bfda9e2
+      size: 3193
     - path: ../backend/pv_ocr/utils/ocr.py
       hash: md5
       md5: 7404c4ef81371bd4fd516fd17d3559c2
       size: 2927
     - path: data/crops
       hash: md5
-      md5: e30a4457dbd9935810998ef5156dc312.dir
-      size: 2551252186
-      nfiles: 291167
+      md5: 2069afe3da720ce0cf01c3f60e4dbf01.dir
+      size: 2442968776
+      nfiles: 282922
     - path: data/split/test.csv
       hash: md5
-      md5: 4834863403dc2129cb40e29848443e14
-      size: 6250416
+      md5: 095d3c40006b9940486514b5c4f1abea
+      size: 5677439
     - path: scripts/evaluate.py
       hash: md5
-      md5: b126df117c689bcabba918b749c52ff6
-      size: 11862
+      md5: 3d784ed5a5bae59028301eaada98acae
+      size: 12015
+    - path: scripts/tracking.py
+      hash: md5
+      md5: 100f04c8ac08d06202a6c81638d89f00
+      size: 1326
     params:
       params.yaml:
         evaluate.macro-min-crops: 200
@@ -175,56 +179,61 @@ stages:
         evaluate.readers.trocr-base:
           reader: trocr
           checkpoint: microsoft/trocr-base-handwritten
+          revision: eaacaf452b06415df8f10bb6fad3a4c11e609406
     outs:
     - path: data/evaluation/trocr-base/calibration.csv
       hash: md5
-      md5: e91af28bb685426ca81411965420e118
-      size: 2399
+      md5: 526051c495d132663a99a161188baaa1
+      size: 2324
     - path: data/evaluation/trocr-base/confusion.csv
       hash: md5
-      md5: 5d0c08ca235015ec564fe176ff32efe6
-      size: 2330
+      md5: 625ab14cee88a82186d4adad390ccc1d
+      size: 2328
     - path: data/evaluation/trocr-base/metrics.json
       hash: md5
-      md5: e68a9bc71ebd849e1696d65030ce4589
-      size: 2383
+      md5: b55dd36a8c768824bd9a9ae491199fac
+      size: 2690
     - path: data/evaluation/trocr-base/misreads.csv
       hash: md5
-      md5: ff147c08f0a57a87d56baa22ddb6410b
-      size: 167315
+      md5: 8912f75b47d86cd8121e97bb826c49e5
+      size: 169985
     - path: data/evaluation/trocr-base/per_group.csv
       hash: md5
-      md5: fc1a1c3ae361d7a200519689d6afc85f
-      size: 1122
+      md5: 76c068578d135c4759fdb336c6834050
+      size: 1232
   evaluate@trocr-small:
     cmd: python -m scripts.evaluate data/split/test.csv data/crops 
       data/evaluation/trocr-small --reader trocr-small
     deps:
     - path: ../backend/pv_ocr/readers/__init__.py
       hash: md5
-      md5: 81f9a3f81eecc4c8a2befb5e7570b334
-      size: 1165
+      md5: 7f3e3502280befca1ff14a2b8e8cc124
+      size: 1589
     - path: ../backend/pv_ocr/readers/trocr.py
       hash: md5
-      md5: 2133a83224526bf4f6d6ea9d45ed6bf4
-      size: 2069
+      md5: 8a177c65adca308b3bec33ed2bfda9e2
+      size: 3193
     - path: ../backend/pv_ocr/utils/ocr.py
       hash: md5
       md5: 7404c4ef81371bd4fd516fd17d3559c2
       size: 2927
     - path: data/crops
       hash: md5
-      md5: e30a4457dbd9935810998ef5156dc312.dir
-      size: 2551252186
-      nfiles: 291167
+      md5: 2069afe3da720ce0cf01c3f60e4dbf01.dir
+      size: 2442968776
+      nfiles: 282922
     - path: data/split/test.csv
       hash: md5
-      md5: 4834863403dc2129cb40e29848443e14
-      size: 6250416
+      md5: 095d3c40006b9940486514b5c4f1abea
+      size: 5677439
     - path: scripts/evaluate.py
       hash: md5
-      md5: b126df117c689bcabba918b749c52ff6
-      size: 11862
+      md5: 3d784ed5a5bae59028301eaada98acae
+      size: 12015
+    - path: scripts/tracking.py
+      hash: md5
+      md5: 100f04c8ac08d06202a6c81638d89f00
+      size: 1326
     params:
       params.yaml:
         evaluate.macro-min-crops: 200
@@ -233,24 +242,341 @@ stages:
         evaluate.readers.trocr-small:
           reader: trocr
           checkpoint: microsoft/trocr-small-handwritten
+          revision: b4648cfa171985a6745f37ddd637e98c0da958ac
     outs:
     - path: data/evaluation/trocr-small/calibration.csv
       hash: md5
-      md5: 27883c7cbd1c80afb16adc2b605e356f
-      size: 2343
+      md5: 15023d4370418d3b130ee60a66b172a3
+      size: 2232
     - path: data/evaluation/trocr-small/confusion.csv
       hash: md5
-      md5: 4078ba1d9ba3c8901fe0e0c03e89598f
-      size: 2333
+      md5: f7c22a5e969f4987da5c219aaa65b1dd
+      size: 2323
     - path: data/evaluation/trocr-small/metrics.json
       hash: md5
-      md5: bbd1f9c8cee095cfc0363d03892a3c23
-      size: 2400
+      md5: 8780599d3301f6596c607d8901933b7a
+      size: 2771
     - path: data/evaluation/trocr-small/misreads.csv
       hash: md5
-      md5: eaca7d0795b3f7b931ee92253eb6f988
-      size: 186349
+      md5: 41c17113fd9c66598fcf24ca3414ce30
+      size: 184450
     - path: data/evaluation/trocr-small/per_group.csv
       hash: md5
-      md5: baf12235a1d7ecbd8b638bb58d99cdfe
-      size: 1139
+      md5: 0ddb5faed65b53e9979555ed084cdd9b
+      size: 1313
+  train:
+    cmd: python -m scripts.train data/split data/crops 
+      data/models/trocr-base-finetuned
+    deps:
+    - path: ../backend/pv_ocr/readers/__init__.py
+      hash: md5
+      md5: 7f3e3502280befca1ff14a2b8e8cc124
+      size: 1589
+    - path: ../backend/pv_ocr/utils/ocr.py
+      hash: md5
+      md5: 7404c4ef81371bd4fd516fd17d3559c2
+      size: 2927
+    - path: data/crops
+      hash: md5
+      md5: 2069afe3da720ce0cf01c3f60e4dbf01.dir
+      size: 2442968776
+      nfiles: 282922
+    - path: data/split
+      hash: md5
+      md5: 4cdc4e99fadfe3e8aa0bd0fef77a6a0b.dir
+      size: 44245502
+      nfiles: 3
+    - path: scripts/tracking.py
+      hash: md5
+      md5: 100f04c8ac08d06202a6c81638d89f00
+      size: 1326
+    - path: scripts/train.py
+      hash: md5
+      md5: e011611262f8de1466a6f77cca39ac27
+      size: 8283
+    params:
+      params.yaml:
+        train:
+          name: trocr-base-finetuned
+          checkpoint: microsoft/trocr-base-handwritten
+          revision: eaacaf452b06415df8f10bb6fad3a4c11e609406
+          epochs: 6
+          patience: 3
+          learning-rate: 2e-05
+          batch-size: 32
+          warmup-ratio: 0.05
+          weight-decay: 0.01
+          random-seed: 0
+          validate-crops: 10000
+    outs:
+    - path: data/models/trocr-base-finetuned
+      hash: md5
+      md5: 59895a7c10f973b043bff90042d24f03.dir
+      size: 1339309857
+      nfiles: 7
+  evaluate_trained@trocr-base-finetuned:
+    cmd: python -m scripts.evaluate data/split/test.csv data/crops 
+      data/evaluation/trocr-base-finetuned --reader trocr-base-finetuned
+    deps:
+    - path: ../backend/pv_ocr/readers/__init__.py
+      hash: md5
+      md5: 7f3e3502280befca1ff14a2b8e8cc124
+      size: 1589
+    - path: ../backend/pv_ocr/readers/trocr.py
+      hash: md5
+      md5: 8a177c65adca308b3bec33ed2bfda9e2
+      size: 3193
+    - path: ../backend/pv_ocr/utils/ocr.py
+      hash: md5
+      md5: 7404c4ef81371bd4fd516fd17d3559c2
+      size: 2927
+    - path: data/crops
+      hash: md5
+      md5: 2069afe3da720ce0cf01c3f60e4dbf01.dir
+      size: 2442968776
+      nfiles: 282922
+    - path: data/models/trocr-base-finetuned
+      hash: md5
+      md5: 59895a7c10f973b043bff90042d24f03.dir
+      size: 1339309857
+      nfiles: 7
+    - path: data/split/test.csv
+      hash: md5
+      md5: 095d3c40006b9940486514b5c4f1abea
+      size: 5677439
+    - path: scripts/evaluate.py
+      hash: md5
+      md5: 3d784ed5a5bae59028301eaada98acae
+      size: 12015
+    - path: scripts/tracking.py
+      hash: md5
+      md5: 100f04c8ac08d06202a6c81638d89f00
+      size: 1326
+    params:
+      params.yaml:
+        evaluate.macro-min-crops: 200
+        evaluate.pages: 300
+        evaluate.random-seed: 0
+        evaluate.trained.trocr-base-finetuned:
+          reader: trocr
+          checkpoint: data/models/trocr-base-finetuned
+          digits_only: true
+    outs:
+    - path: data/evaluation/trocr-base-finetuned/calibration.csv
+      hash: md5
+      md5: 3f7944a9ea381ac23995a557bbf46648
+      size: 1536
+    - path: data/evaluation/trocr-base-finetuned/confusion.csv
+      hash: md5
+      md5: 80d69f247d03e747bba27f32254353cb
+      size: 2234
+    - path: data/evaluation/trocr-base-finetuned/metrics.json
+      hash: md5
+      md5: 125a64435983dd0a54afd2926e21dd2f
+      size: 2546
+    - path: data/evaluation/trocr-base-finetuned/misreads.csv
+      hash: md5
+      md5: ea9857c28aa8afeebe6ea988ebcf521a
+      size: 5251
+    - path: data/evaluation/trocr-base-finetuned/per_group.csv
+      hash: md5
+      md5: 94b8ce0cf82f6dfe861f23232ad00d0f
+      size: 1163
+  evaluate_trained@trocr-base-finetuned-full:
+    cmd: python -m scripts.evaluate data/split/test.csv data/crops 
+      data/evaluation/trocr-base-finetuned-full --reader 
+      trocr-base-finetuned-full
+    deps:
+    - path: ../backend/pv_ocr/readers/__init__.py
+      hash: md5
+      md5: 7f3e3502280befca1ff14a2b8e8cc124
+      size: 1589
+    - path: ../backend/pv_ocr/readers/trocr.py
+      hash: md5
+      md5: 8a177c65adca308b3bec33ed2bfda9e2
+      size: 3193
+    - path: ../backend/pv_ocr/utils/ocr.py
+      hash: md5
+      md5: 7404c4ef81371bd4fd516fd17d3559c2
+      size: 2927
+    - path: data/crops
+      hash: md5
+      md5: 2069afe3da720ce0cf01c3f60e4dbf01.dir
+      size: 2442968776
+      nfiles: 282922
+    - path: data/models/trocr-base-finetuned
+      hash: md5
+      md5: 59895a7c10f973b043bff90042d24f03.dir
+      size: 1339309857
+      nfiles: 7
+    - path: data/split/test.csv
+      hash: md5
+      md5: 095d3c40006b9940486514b5c4f1abea
+      size: 5677439
+    - path: scripts/evaluate.py
+      hash: md5
+      md5: 3d784ed5a5bae59028301eaada98acae
+      size: 12015
+    - path: scripts/tracking.py
+      hash: md5
+      md5: 100f04c8ac08d06202a6c81638d89f00
+      size: 1326
+    params:
+      params.yaml:
+        evaluate.macro-min-crops: 200
+        evaluate.pages: 300
+        evaluate.random-seed: 0
+        evaluate.trained.trocr-base-finetuned-full:
+          reader: trocr
+          checkpoint: data/models/trocr-base-finetuned
+          digits_only: true
+          pages:
+    outs:
+    - path: data/evaluation/trocr-base-finetuned-full/calibration.csv
+      hash: md5
+      md5: 1a22babe006739905b2614410b69e510
+      size: 2063
+    - path: data/evaluation/trocr-base-finetuned-full/confusion.csv
+      hash: md5
+      md5: 52e607d53e511113d7ded856a6e19d4b
+      size: 2288
+    - path: data/evaluation/trocr-base-finetuned-full/metrics.json
+      hash: md5
+      md5: 8b70fceca886d7d43cd8626ec9fb13a6
+      size: 2695
+    - path: data/evaluation/trocr-base-finetuned-full/misreads.csv
+      hash: md5
+      md5: 372c7a775e6332a4633f8e097027972c
+      size: 26933
+    - path: data/evaluation/trocr-base-finetuned-full/per_group.csv
+      hash: md5
+      md5: db520efb170ba797e9615824c266d604
+      size: 1312
+  evaluate@trocr-base-digits:
+    cmd: python -m scripts.evaluate data/split/test.csv data/crops 
+      data/evaluation/trocr-base-digits --reader trocr-base-digits
+    deps:
+    - path: ../backend/pv_ocr/readers/__init__.py
+      hash: md5
+      md5: 7f3e3502280befca1ff14a2b8e8cc124
+      size: 1589
+    - path: ../backend/pv_ocr/readers/trocr.py
+      hash: md5
+      md5: 8a177c65adca308b3bec33ed2bfda9e2
+      size: 3193
+    - path: ../backend/pv_ocr/utils/ocr.py
+      hash: md5
+      md5: 7404c4ef81371bd4fd516fd17d3559c2
+      size: 2927
+    - path: data/crops
+      hash: md5
+      md5: 2069afe3da720ce0cf01c3f60e4dbf01.dir
+      size: 2442968776
+      nfiles: 282922
+    - path: data/split/test.csv
+      hash: md5
+      md5: 095d3c40006b9940486514b5c4f1abea
+      size: 5677439
+    - path: scripts/evaluate.py
+      hash: md5
+      md5: 3d784ed5a5bae59028301eaada98acae
+      size: 12015
+    - path: scripts/tracking.py
+      hash: md5
+      md5: 100f04c8ac08d06202a6c81638d89f00
+      size: 1326
+    params:
+      params.yaml:
+        evaluate.macro-min-crops: 200
+        evaluate.pages: 300
+        evaluate.random-seed: 0
+        evaluate.readers.trocr-base-digits:
+          reader: trocr
+          checkpoint: microsoft/trocr-base-handwritten
+          revision: eaacaf452b06415df8f10bb6fad3a4c11e609406
+          digits_only: true
+    outs:
+    - path: data/evaluation/trocr-base-digits/calibration.csv
+      hash: md5
+      md5: f4a8813f08a42300e6aac1b7a6c38351
+      size: 2515
+    - path: data/evaluation/trocr-base-digits/confusion.csv
+      hash: md5
+      md5: 3c2e8da918d3c760f0e08afb5cd6725a
+      size: 2319
+    - path: data/evaluation/trocr-base-digits/metrics.json
+      hash: md5
+      md5: 20eda925fb3562d741896d020cb99c45
+      size: 2449
+    - path: data/evaluation/trocr-base-digits/misreads.csv
+      hash: md5
+      md5: 9446eac6c8f7a6b9af6526dbde499e91
+      size: 173435
+    - path: data/evaluation/trocr-base-digits/per_group.csv
+      hash: md5
+      md5: 72834c50d7b941e6b3b6f8c8400ced42
+      size: 1143
+  evaluate@trocr-base-full:
+    cmd: python -m scripts.evaluate data/split/test.csv data/crops 
+      data/evaluation/trocr-base-full --reader trocr-base-full
+    deps:
+    - path: ../backend/pv_ocr/readers/__init__.py
+      hash: md5
+      md5: 7f3e3502280befca1ff14a2b8e8cc124
+      size: 1589
+    - path: ../backend/pv_ocr/readers/trocr.py
+      hash: md5
+      md5: 8a177c65adca308b3bec33ed2bfda9e2
+      size: 3193
+    - path: ../backend/pv_ocr/utils/ocr.py
+      hash: md5
+      md5: 7404c4ef81371bd4fd516fd17d3559c2
+      size: 2927
+    - path: data/crops
+      hash: md5
+      md5: 2069afe3da720ce0cf01c3f60e4dbf01.dir
+      size: 2442968776
+      nfiles: 282922
+    - path: data/split/test.csv
+      hash: md5
+      md5: 095d3c40006b9940486514b5c4f1abea
+      size: 5677439
+    - path: scripts/evaluate.py
+      hash: md5
+      md5: 3d784ed5a5bae59028301eaada98acae
+      size: 12015
+    - path: scripts/tracking.py
+      hash: md5
+      md5: 100f04c8ac08d06202a6c81638d89f00
+      size: 1326
+    params:
+      params.yaml:
+        evaluate.macro-min-crops: 200
+        evaluate.pages: 300
+        evaluate.random-seed: 0
+        evaluate.readers.trocr-base-full:
+          reader: trocr
+          checkpoint: microsoft/trocr-base-handwritten
+          revision: eaacaf452b06415df8f10bb6fad3a4c11e609406
+          pages:
+    outs:
+    - path: data/evaluation/trocr-base-full/calibration.csv
+      hash: md5
+      md5: 2876f9e3cd37fb4d3e84586a02de9f69
+      size: 2466
+    - path: data/evaluation/trocr-base-full/confusion.csv
+      hash: md5
+      md5: 1dcac2e20af4e5bd5fa908b25c477ab0
+      size: 2617
+    - path: data/evaluation/trocr-base-full/metrics.json
+      hash: md5
+      md5: 472a0941c2299d4d8e5c35bd3c1f62da
+      size: 2845
+    - path: data/evaluation/trocr-base-full/misreads.csv
+      hash: md5
+      md5: 5175a6a4388bfc845154f3dd054a5aaa
+      size: 2371832
+    - path: data/evaluation/trocr-base-full/per_group.csv
+      hash: md5
+      md5: 1cd2d89cef54b54a0e9cf10deccde0ba
+      size: 1387

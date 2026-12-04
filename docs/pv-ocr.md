@@ -113,13 +113,15 @@ directory. `docker compose exec ml dvc pull` fetches it, about 9 GB for the test
 
 `ml/dvc.yaml` defines the stages, each rerun only when its dependencies or params changed; paths are in `ml/data/`:
 
-| Stage             | Reads                                         | Writes                 |
-|-------------------|-----------------------------------------------|------------------------|
-| `toc`             | `testdata/`, the TOC code                     | `tocs.json`            |
-| `orientations`    | `testdata/`, `tocs.json`                      | `orientations.json`    |
-| `extract_crops`   | `testdata/`, `tocs.json`, `orientations.json` | `crops/`               |
-| `split`           | `crops/`                                      | `split/`               |
-| `evaluate@<name>` | `split/test.csv`, `crops/`, the reader code   | `evaluation/<name>/`   |
+| Stage                     | Reads                                         | Writes               |
+|---------------------------|-----------------------------------------------|----------------------|
+| `toc`                     | `testdata/`, the TOC code                     | `tocs.json`          |
+| `orientations`            | `testdata/`, `tocs.json`                      | `orientations.json`  |
+| `extract_crops`           | `testdata/`, `tocs.json`, `orientations.json` | `crops/`             |
+| `split`                   | `crops/`                                      | `split/`             |
+| `train`                   | `split/`, `crops/`                            | `models/<name>/`     |
+| `evaluate@<name>`         | `split/test.csv`, `crops/`, the reader code   | `evaluation/<name>/` |
+| `evaluate_trained@<name>` | as `evaluate`, and the model in `models/`     | `evaluation/<name>/` |
 
 `toc` is a full table-of-contents pass over the test set; it depends on `pv_toc.py` and `pv_classifier.py` in the
 backend, so changing those reruns it. `orientations` stores the rotation of each page `extract_crops` reads, found
@@ -177,3 +179,167 @@ To add a reader, subclass `NumberReader`, register it in `READERS` in `pv_ocr/re
 to `evaluate.readers` with `reader` set to its name and its options beside it. Its dependencies go in the `ml` group
 and are imported in its own module, so the application does not load them. Hugging Face checkpoints are kept
 in the `huggingface_cache` volume between containers.
+
+#### Training a number reader
+
+The `train` stage fine-tunes the checkpoint in `train` of `ml/params.yaml`, at its pinned `revision`, on the `text` column
+of `split/train.csv`. After each epoch it reads a fixed sample of `validate-crops` crops of `split/validate.csv` with
+digits alone allowed, as a `digits_only` reader does, keeps the epoch with the highest exact match, and stops after
+`patience` epochs without a better one. It writes that model with its processor to `data/models/<name>/`, which
+`TrOCRReader` loads as its `checkpoint`. The readers in `evaluate.trained` score such a model; their stage,
+`evaluate_trained`, depends on the model folder, so a new model is evaluated again. Try a variant with
+`dvc exp run -S train.learning-rate=5e-5`.
+
+The training run is logged to MLflow in the experiment `number-reader-training`, with the `train` params, the hash of
+`data/split`, the GPU and the instance type, and per epoch the loss and the validation exact match. The model folder
+holds its run ID in `training_run.json`, and the evaluation run of a trained reader carries it as the tag
+`training_run_id`, with the model's hash from `dvc.lock` as `model_md5`.
+
+The model lives in the DVC output `data/models/<name>/`, pushed to the remote with the rest of the data; that is the
+source of truth. MLflow holds the training and evaluation runs only, without a model registry.
+
+Training on the full train split needs a GPU; on a CPU it is far too slow.
+
+##### Training on a Scaleway GPU instance
+
+Train on a GPU instance created for the run and deleted afterwards: it is billed per hour, also when idle. Any GPU of
+compute capability 7.5 or newer (Turing and later) works, but take one with bf16 tensor cores (Ampere or later),
+since `train.py` trains in bf16 whenever CUDA is available. Of Scaleway's types, the L4-1-24G is the cheapest that
+fits; the L40S-1-48G is the fallback when L4 is out of stock, and an H100 is faster at a higher hourly price. Older
+types such as the P100 do not work: CUDA 13 dropped them. The default `train.batch-size` fits in 24 GB; on a
+smaller GPU, lower it. The `ml` image holds PyPI's torch, built for CUDA 13, so the same locked dependencies run on a
+laptop's CPU and on the GPU; the CUDA libraries make the image about 7.7 GB.
+
+Steps 1, 2 and 7 use the [Scaleway CLI](https://github.com/scaleway/scaleway-cli) (`scw init` once); the rest runs
+on any Ubuntu GPU instance that takes cloud-init user data, so another provider only needs its own create and delete
+commands.
+
+1. **Add your SSH key to the project**: Log in to Scaleway and go to Project Dashboard → SSH keys, and make sure your 
+   key is added. These will get added to the instance automatically.
+2. **Create the instance**, with a security group that allows only inbound TCP 22 for SSH access. Check the console for
+   the zones that offer the type and have stock. The image *Ubuntu Noble GPU OS 13 (NVIDIA)* comes with the NVIDIA 
+   driver and Docker set up for the GPU; 125 GB is the system volume Scaleway recommends for it. If an image from a 
+   previous run is available it's a lot faster to use that one, it already contains most of the DVC data.
+   Either use the following commands or create one through Scaleway's console.
+
+   ```bash
+   ZONE=fr-par-2 TYPE=L4-1-24G BRANCH=$(git branch --show-current)
+   scw instance security-group create name=ssh-only inbound-default-action=drop zone=$ZONE   # once per zone
+   scw instance security-group create-rule security-group-id=<id> protocol=TCP direction=inbound action=accept \
+       dest-port-from=22 zone=$ZONE
+   sed -e "s|@BRANCH@|$BRANCH|" -e "s|@INSTANCE_TYPE@|$TYPE|" ml/cloud-init.yaml > /tmp/cloud-init.yaml
+   scw instance server create name=uitslagenportaal-ml-1 type=$TYPE zone=$ZONE image=ubuntu_noble_gpu_os_13_nvidia \
+       root-volume=sbs:125GB ip=ipv4 security-group-id=<id> cloud-init=@/tmp/cloud-init.yaml
+   ```
+
+   [`ml/cloud-init.yaml`](../ml/cloud-init.yaml) installs `screen` and `kubectl`, clones the current branch, which must
+   be pushed, to `/root/uitslagenportaal`, adds a `docker-compose.override.yml` that passes the GPU to `ml` and tags the
+   training run with the instance type, and builds the `ml` image. Keep secrets out of it: the instance's metadata
+   service serves it to any process on the instance.
+3. **Wait for the setup and check the GPU.** `cloud-init status --wait` returns when the image is built; its output
+   is in `/var/log/cloud-init-output.log`. `nvidia-smi` should list the GPU, with a CUDA version of 13.0 or later for
+   the torch build.
+
+   ```bash
+   ssh root@<ip> 'cloud-init status --wait; nvidia-smi'
+   ```
+
+   If it reports an error, or `disabled` because the image ignored the user data, do on the instance by hand what
+   [`ml/cloud-init.yaml`](../ml/cloud-init.yaml) does, skipping what already happened; `docker compose version`
+   should work, or install the Compose plugin first. Note: copy the commands without leading spaces.
+
+   ```bash
+   apt-get update && apt-get install -y screen
+   snap install kubectl --classic --channel=1.36/stable
+   git clone --branch <branch> https://github.com/kiesraad/uitslagenportaal.git /root/uitslagenportaal
+   cd /root/uitslagenportaal
+   cat > docker-compose.override.yml <<'EOF'
+   services:
+     ml:
+       environment:
+         INSTANCE_TYPE: L4-1-24G  # the instance type, tagged on the training run
+       deploy:
+         resources:
+           reservations:
+             devices:
+               - driver: nvidia
+                 count: all
+                 capabilities: [gpu]
+   EOF
+   docker compose build ml
+   ```
+
+4. **Set the DVC credentials** in the shell on the instance that step 5 starts `screen` from, as in
+   [access to the DVC remote](#access-to-the-dvc-remote), so they are in no config file; the instance and its volumes
+   are deleted afterwards. `read -rs` asks for the values and keeps them out of the shell history:
+
+   ```bash
+   read -rsp "Access key: " AWS_ACCESS_KEY_ID && echo && export AWS_ACCESS_KEY_ID
+   read -rsp "Secret key: " AWS_SECRET_ACCESS_KEY && echo && export AWS_SECRET_ACCESS_KEY
+   ```
+
+5. **Reach MLflow.** The server has no authentication, so it is only ever forwarded to the Docker bridge of the
+   instance, `172.17.0.1`, never to `0.0.0.0`. The instance forwards it itself, so your device needn't stay up during
+   the run. It does so with the `mlflow-forwarder` service account of the `mlops` chart, which may port-forward in
+   the `mlops` namespace and do nothing else. On your device, give the instance a kubeconfig with a token that expires
+   after two days and cannot be revoked before that. The API server must accept connections from the instance's IP:
+
+   ```bash
+   SERVER=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+   CA=$(kubectl config view --minify --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')
+   TOKEN=$(kubectl -n mlops create token mlflow-forwarder --duration=48h)
+   cat <<EOF | ssh root@<ip> 'umask 077 && mkdir -p .kube && cat > .kube/config'
+   apiVersion: v1
+   kind: Config
+   clusters: [{name: mlops, cluster: {server: $SERVER, certificate-authority-data: $CA}}]
+   users: [{name: mlflow-forwarder, user: {token: $TOKEN}}]
+   contexts: [{name: mlops, context: {cluster: mlops, user: mlflow-forwarder, namespace: mlops}}]
+   current-context: mlops
+   EOF
+   ```
+   
+   Note: copy the commands without leading spaces. 
+6. On the instance, keep the port-forward running in a `screen` window of its own; the loop restarts it when the
+   connection drops:
+
+   ```bash
+   screen -dR mlflow
+   while true; do kubectl port-forward --address 172.17.0.1 svc/mlflow 5005:80; sleep 5; done
+   ```
+
+   During training, the Trainer logs to MLflow in the background, and what it logs while MLflow is unreachable is
+   lost. Once the model is saved, an unreachable MLflow no longer fails the `train` stage, but the evaluation stages
+   need it from the start.
+
+7. **Run the pipeline** in `screen` on the instance, so it survives a dropped SSH session. `Ctrl+a`, `d` detaches;
+   running `screen -dR train` again reattaches after logging in again.
+
+   ```bash
+   screen -dR train
+   cd uitslagenportaal
+   docker compose up -d ml
+   docker compose exec ml python -c "import torch; print(torch.cuda.get_device_name())"
+   docker compose exec ml dvc pull
+   docker compose exec ml dvc repro train evaluate_trained evaluate
+   docker compose exec ml dvc metrics show
+   docker compose exec ml dvc push
+   ```
+
+   An interrupted `train` resumes from its last epoch in `data/train-checkpoints/<name>/`, which a successful run
+   deletes; delete it yourself to start over, for instance after changing `train` params.
+
+8. **Bring the results back** to your clone: `dvc.lock`, `params.yaml` if an experiment changed it, and the
+   `metrics.json` of each reader. New files only show in `git diff` once added with `--intent-to-add`. From the root
+   of your clone:
+
+   ```bash
+   ssh root@<ip> 'cd uitslagenportaal && git add --intent-to-add ml/data/evaluation && git diff' | git apply
+   ```
+
+9. **Delete the instance** with its volumes and IP, and check that nothing is left:
+
+   ```bash
+   scw instance server delete <server-id> with-volumes=all with-ip=true force-shutdown=true zone=$ZONE
+   scw instance server list zone=$ZONE; scw block volume list zone=$ZONE
+   ```
+   Optionally create an image before deletion, so it's easy to create a new instance with the data already checked out.

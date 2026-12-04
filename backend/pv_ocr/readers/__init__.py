@@ -34,6 +34,16 @@ def get_reader(name: str, **options) -> NumberReader:
     return getattr(importlib.import_module(module), cls)(**options)
 
 
+def digit_suppress_tokens(tokenizer) -> list[int]:
+    """The ids of the tokens of a Hugging Face tokenizer that hold anything but digits, EOS aside, for `generate` to
+    suppress so a model reads digits alone."""
+    return [
+        token_id
+        for token_id in tokenizer.get_vocab().values()
+        if token_id != tokenizer.eos_token_id and not re.fullmatch(r"[0-9]+", tokenizer.decode([token_id]).strip())
+    ]
+
+
 def to_digits(text: str) -> str:
     """The digits in `text`, with letters that look like digits read as those."""
     return re.sub(r"\D", "", text.translate(TO_DIGIT))
