@@ -78,6 +78,7 @@ stages:
       params:
       - train_crnn.defaults
       - train_crnn.variants.${key}
+      - evaluate.macro-min-crops
       outs:
       - data/models/${key}
   attention_maps:

@@ -107,13 +107,21 @@ class WidthSortedBatchSampler(torch.utils.data.Sampler):
         return iter([batches[i] for i in torch.randperm(len(batches)).tolist()])
 
 
-def macro_exact_match(rows: list[dict], readings: list[str]) -> float:
-    """The share of readings equal to the `text`, averaged over the OCR models, so the commonest does not dominate."""
+def exact_match_per_model(rows: list[dict], readings: list[str]) -> dict[str, tuple[float, int]]:
+    """Per OCR model, the share of readings equal to the `text`, and its number of crops."""
     correct = defaultdict(list)
     for row, reading in zip(rows, readings):
         if row["model"] in OCR_MODELS:
             correct[row["model"]].append(reading == row["text"])
-    return sum(sum(values) / len(values) for values in correct.values()) / len(correct)
+    return {model: (sum(values) / len(values), len(values)) for model, values in correct.items()}
+
+
+def macro_exact_match(per_model: dict[str, tuple[float, int]], min_crops: int) -> float:
+    """The mean exact match over the models with at least `min_crops` crops, so the commonest does not dominate and a
+    model of a few crops does not swing it, as in the evaluation; over all of them when none has that many."""
+    shares = [share for share, crops in per_model.values() if crops >= min_crops]
+    shares = shares or [share for share, _ in per_model.values()]
+    return sum(shares) / len(shares)
 
 
 def bf16_autocast(device: torch.device):
@@ -180,20 +188,28 @@ def train_epoch(
 ) -> float:
     """Train `model` for an epoch, updating its EMA after each step; the mean loss."""
     model.train()
-    losses = []
+    losses, grad_norms = [], []
     for pixels, widths, texts in loader:
         with bf16_autocast(device):
             logits = model(pixels.to(device), widths)
         loss = -text_log_probability(logits.float().log_softmax(dim=-1), frame_counts(widths), texts).mean()
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
-        nn.utils.clip_grad_norm_(model.parameters(), config["gradient-clip"])
+        # The norm before clipping, which shows how often the clip applies.
+        grad_norms.append(nn.utils.clip_grad_norm_(model.parameters(), config["gradient-clip"]).item())
         optimizer.step()
         scheduler.step()
         ema.update_parameters(model)
         losses.append(loss.item())
         if len(losses) % LOG_EVERY_STEPS == 0:
-            log_metrics({"loss": sum(losses[-LOG_EVERY_STEPS:]) / LOG_EVERY_STEPS}, epoch * len(loader) + len(losses))
+            # Named as the Hugging Face Trainer of `train_hf` logs them, so the runs compare in MLflow.
+            metrics = {
+                "loss": sum(losses[-LOG_EVERY_STEPS:]) / LOG_EVERY_STEPS,
+                "grad_norm": sum(grad_norms[-LOG_EVERY_STEPS:]) / LOG_EVERY_STEPS,
+                "learning_rate": scheduler.get_last_lr()[0],
+                "epoch": epoch + len(losses) / len(loader),
+            }
+            log_metrics(metrics, epoch * len(loader) + len(losses))
     return sum(losses) / len(losses)
 
 
@@ -244,7 +260,7 @@ def train(config: dict, name: str, split: Path, crops: Path, output: Path, jobs:
         total_steps=config["epochs"] * len(batches),
         pct_start=config["warmup-ratio"],
     )
-    progress = {"epoch": 0, "best": -1.0, "best_epoch": 0, "run_id": None}
+    progress = {"epoch": 0, "best": -1.0, "best_exact_match": 0.0, "best_epoch": 0, "train_losses": [], "run_id": None}
     best_weights = None
     checkpoint = CHECKPOINT_ROOT / name / "last.pt"
     if checkpoint.exists():
@@ -279,15 +295,24 @@ def train(config: dict, name: str, split: Path, crops: Path, output: Path, jobs:
                 torch.manual_seed(config["random-seed"] + epoch)
                 train_loss = train_epoch(model, ema, loader, optimizer, scheduler, config, device, epoch)
                 readings, _, validate_loss = read_with_loss(ema.module, validate_loader, device)
+                per_model = exact_match_per_model(validate_rows, readings)
+                # `eval_` as the Trainer's evaluation metrics; the macro and per-model scores are the CRNN's own.
                 metrics = {
-                    "train_loss": train_loss,
-                    "validate_loss": validate_loss,
-                    "exact_match": sum(r == row["text"] for r, row in zip(readings, validate_rows)) / len(readings),
-                    "macro_exact_match": macro_exact_match(validate_rows, readings),
+                    "eval_loss": validate_loss,
+                    "eval_exact_match": sum(r == row["text"] for r, row in zip(readings, validate_rows))
+                    / len(readings),
+                    "eval_macro_exact_match": macro_exact_match(per_model, config["macro-min-crops"]),
+                    **{f"eval_exact_match/{model}": share for model, (share, _) in per_model.items()},
+                    "epoch": epoch + 1,
                 }
-                logger.info("%s epoch %d: %s", name, epoch + 1, metrics)
-                if metrics["macro_exact_match"] > progress["best"]:
-                    progress |= {"best": metrics["macro_exact_match"], "best_epoch": epoch + 1}
+                logger.info("%s epoch %d: train loss %.4f, %s", name, epoch + 1, train_loss, metrics)
+                progress["train_losses"].append(train_loss)
+                if metrics["eval_macro_exact_match"] > progress["best"]:
+                    progress |= {
+                        "best": metrics["eval_macro_exact_match"],
+                        "best_exact_match": metrics["eval_exact_match"],
+                        "best_epoch": epoch + 1,
+                    }
                     best_weights = {key: value.clone() for key, value in ema.module.state_dict().items()}
                 progress["epoch"] = epoch + 1
                 save_checkpoint(
@@ -312,6 +337,9 @@ def train(config: dict, name: str, split: Path, crops: Path, output: Path, jobs:
             saved = True
             mlflow.log_metrics(
                 {
+                    # The mean loss over all epochs, as the Trainer's `train_loss`.
+                    "train_loss": sum(progress["train_losses"]) / len(progress["train_losses"]),
+                    "best_exact_match": progress["best_exact_match"],
                     "best_macro_exact_match": progress["best"],
                     "best_epoch": progress["best_epoch"],
                     "temperature": temperature,
@@ -331,6 +359,8 @@ def main():
     params = api.params_show()
     args = get_args()
     config = params["train_crnn"]["defaults"] | params["train_crnn"]["variants"][args.variant]
+    # The same models count in the macro score that picks the epoch as in the evaluation's.
+    config["macro-min-crops"] = params["evaluate"]["macro-min-crops"]
     train(config, args.variant, Path(args.split), Path(args.crops), Path(args.output), params["jobs"])
 
 
