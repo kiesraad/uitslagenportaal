@@ -260,7 +260,14 @@ def train(config: dict, name: str, split: Path, crops: Path, output: Path, jobs:
         total_steps=config["epochs"] * len(batches),
         pct_start=config["warmup-ratio"],
     )
-    progress = {"epoch": 0, "best": -1.0, "best_exact_match": 0.0, "best_epoch": 0, "train_losses": [], "run_id": None}
+    progress = {
+        "epoch": 0,
+        "best_exact_match": -1.0,
+        "best_macro_exact_match": 0.0,
+        "best_epoch": 0,
+        "train_losses": [],
+        "run_id": None,
+    }
     best_weights = None
     checkpoint = CHECKPOINT_ROOT / name / "last.pt"
     if checkpoint.exists():
@@ -307,10 +314,11 @@ def train(config: dict, name: str, split: Path, crops: Path, output: Path, jobs:
                 }
                 logger.info("%s epoch %d: train loss %.4f, %s", name, epoch + 1, train_loss, metrics)
                 progress["train_losses"].append(train_loss)
-                if metrics["eval_macro_exact_match"] > progress["best"]:
+                # The pooled score, as `train_hf` picks its epoch: the macro one swings on a few crops of a small model.
+                if metrics["eval_exact_match"] > progress["best_exact_match"]:
                     progress |= {
-                        "best": metrics["eval_macro_exact_match"],
                         "best_exact_match": metrics["eval_exact_match"],
+                        "best_macro_exact_match": metrics["eval_macro_exact_match"],
                         "best_epoch": epoch + 1,
                     }
                     best_weights = {key: value.clone() for key, value in ema.module.state_dict().items()}
@@ -340,7 +348,7 @@ def train(config: dict, name: str, split: Path, crops: Path, output: Path, jobs:
                     # The mean loss over all epochs, as the Trainer's `train_loss`.
                     "train_loss": sum(progress["train_losses"]) / len(progress["train_losses"]),
                     "best_exact_match": progress["best_exact_match"],
-                    "best_macro_exact_match": progress["best"],
+                    "best_macro_exact_match": progress["best_macro_exact_match"],
                     "best_epoch": progress["best_epoch"],
                     "temperature": temperature,
                 }
@@ -350,7 +358,9 @@ def train(config: dict, name: str, split: Path, crops: Path, output: Path, jobs:
             raise
         logger.warning("MLflow unreachable after the model was saved: %s", error)
 
-    logger.info("%s: best validation macro exact match %.3f, temperature %.2f", name, progress["best"], temperature)
+    logger.info(
+        "%s: best validation exact match %.4f, temperature %.2f", name, progress["best_exact_match"], temperature
+    )
 
 
 def main():

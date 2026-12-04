@@ -28,9 +28,11 @@ train_hf:
 # variant gets `defaults` for what it does not set itself.
 train_crnn:
   defaults:
-    epochs: 40
-    # Epochs without a better validation macro exact match before training stops.
-    patience: 8
+    # The scores level off after about 10 epochs; 20 lets the learning rate anneal after that.
+    epochs: 20
+    # Epochs without a better validation exact match before training stops; as many as `epochs`, so the schedule
+    # runs to its end.
+    patience: 20
     learning-rate: 1.0e-3
     weight-decay: 0.05
     warmup-ratio: 0.05
@@ -97,3 +99,11 @@ evaluate:
     crnn-flatten:
       reader: crnn
       checkpoint: data/models/crnn-flatten
+    crnn-attention-full:
+      reader: crnn
+      checkpoint: data/models/crnn-attention
+      pages: null
+    crnn-flatten-full:
+      reader: crnn
+      checkpoint: data/models/crnn-flatten
+      pages: null

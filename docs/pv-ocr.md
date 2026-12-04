@@ -208,14 +208,13 @@ The `train_crnn` stage trains a CRNN from scratch instead, once per entry in `tr
 features are collapsed: `attention` weighs them per frame, so a frame can follow its digits rather than the row below,
 and `flatten` projects them all. It trains mostly on augmented crops (`scripts/augment.py`): strokes of other crops
 pasted at the edges, a moved crop box, on some slight rotation, shear and scaling, thicker, thinner or fainter ink, blur
-and noise. It keeps the epoch of the best macro exact match on the whole validate split, over the models with at least
-`evaluate.macro-min-crops` crops as in the evaluation, fits the `temperature.json` of its confidence there, and resumes
-as `train_hf` does. The `attention_maps` stage renders where `crnn-attention` looks in a sample of validate crops, read
-correctly and misread, and logs it to its training run. The CRNN's training run logs under the names the Trainer of
-`train_hf` uses: every 100 steps `loss`, `grad_norm` and `learning_rate`, per epoch `eval_loss` and `eval_exact_match`,
-the latter also per model, and at the end `train_loss` and `best_exact_match`; the macro score that picks the epoch is
-`eval_macro_exact_match`. Compare the variants with `evaluate_trained@crnn-attention` and
-`evaluate_trained@crnn-flatten`.
+and noise. It keeps the epoch of the best exact match on the whole validate split, fits the `temperature.json` of its
+confidence there, and resumes as `train_hf` does. The `attention_maps` stage renders where `crnn-attention` looks in a
+sample of validate crops, read correctly and misread, and logs it to its training run. The CRNN's training run logs
+under the names the Trainer of `train_hf` uses: every 100 steps `loss`, `grad_norm` and `learning_rate`, per epoch
+`eval_loss` and `eval_exact_match`, the latter also per model, and at the end `train_loss` and `best_exact_match`; it
+also logs `eval_macro_exact_match`, over the models with at least `evaluate.macro-min-crops` crops as in the evaluation.
+Compare the variants with `evaluate_trained@crnn-attention` and `evaluate_trained@crnn-flatten`.
 
 Training on the full train split needs a GPU; on a CPU it is far too slow.
 
