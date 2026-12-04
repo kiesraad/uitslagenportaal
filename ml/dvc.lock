@@ -881,3 +881,139 @@ stages:
       hash: md5
       md5: 22a129fe70957bdbb3dacb0d755fc5c0
       size: 1137
+  evaluate_trained@crnn-attention-full:
+    cmd: python -m scripts.evaluate data/split/test.csv data/crops 
+      data/evaluation/crnn-attention-full --reader crnn-attention-full
+    deps:
+    - path: ../backend/pv_ocr/readers/__init__.py
+      hash: md5
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
+    - path: ../backend/pv_ocr/readers/crnn.py
+      hash: md5
+      md5: 29aa209a4e8952738450d73655c0850a
+      size: 11722
+    - path: ../backend/pv_ocr/utils/ocr.py
+      hash: md5
+      md5: 7404c4ef81371bd4fd516fd17d3559c2
+      size: 2927
+    - path: data/crops
+      hash: md5
+      md5: 2069afe3da720ce0cf01c3f60e4dbf01.dir
+      size: 2442968776
+      nfiles: 282922
+    - path: data/models/crnn-attention
+      hash: md5
+      md5: 642a69f21f7336766e8845e84db8dbc2.dir
+      size: 16176248
+      nfiles: 4
+    - path: data/split/test.csv
+      hash: md5
+      md5: 095d3c40006b9940486514b5c4f1abea
+      size: 5677439
+    - path: scripts/evaluate.py
+      hash: md5
+      md5: b9a4c8986efddcb3bc0d6e54794051a5
+      size: 12008
+    - path: scripts/tracking.py
+      hash: md5
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
+    params:
+      params.yaml:
+        evaluate.macro-min-crops: 200
+        evaluate.pages: 300
+        evaluate.random-seed: 0
+        evaluate.trained.crnn-attention-full:
+          reader: crnn
+          checkpoint: data/models/crnn-attention
+          pages:
+    outs:
+    - path: data/evaluation/crnn-attention-full/calibration.csv
+      hash: md5
+      md5: 2d841c8bd27d4e6f92e5645c3292507e
+      size: 2267
+    - path: data/evaluation/crnn-attention-full/confusion.csv
+      hash: md5
+      md5: f3c59832ff1a45d9b9500c48b4314b8f
+      size: 2288
+    - path: data/evaluation/crnn-attention-full/metrics.json
+      hash: md5
+      md5: 9d8c72ede82dfb7356195876afca58ee
+      size: 2723
+    - path: data/evaluation/crnn-attention-full/misreads.csv
+      hash: md5
+      md5: 000cbe7176b9fd54442bedb24a51e188
+      size: 27049
+    - path: data/evaluation/crnn-attention-full/per_group.csv
+      hash: md5
+      md5: 878c4d8703f017136323e368dd2d21bb
+      size: 1340
+  evaluate_trained@crnn-flatten-full:
+    cmd: python -m scripts.evaluate data/split/test.csv data/crops 
+      data/evaluation/crnn-flatten-full --reader crnn-flatten-full
+    deps:
+    - path: ../backend/pv_ocr/readers/__init__.py
+      hash: md5
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
+    - path: ../backend/pv_ocr/readers/crnn.py
+      hash: md5
+      md5: 29aa209a4e8952738450d73655c0850a
+      size: 11722
+    - path: ../backend/pv_ocr/utils/ocr.py
+      hash: md5
+      md5: 7404c4ef81371bd4fd516fd17d3559c2
+      size: 2927
+    - path: data/crops
+      hash: md5
+      md5: 2069afe3da720ce0cf01c3f60e4dbf01.dir
+      size: 2442968776
+      nfiles: 282922
+    - path: data/models/crnn-flatten
+      hash: md5
+      md5: 82f35dd9a66b2bb60e1245ce6b9cc011.dir
+      size: 17224833
+      nfiles: 4
+    - path: data/split/test.csv
+      hash: md5
+      md5: 095d3c40006b9940486514b5c4f1abea
+      size: 5677439
+    - path: scripts/evaluate.py
+      hash: md5
+      md5: b9a4c8986efddcb3bc0d6e54794051a5
+      size: 12008
+    - path: scripts/tracking.py
+      hash: md5
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
+    params:
+      params.yaml:
+        evaluate.macro-min-crops: 200
+        evaluate.pages: 300
+        evaluate.random-seed: 0
+        evaluate.trained.crnn-flatten-full:
+          reader: crnn
+          checkpoint: data/models/crnn-flatten
+          pages:
+    outs:
+    - path: data/evaluation/crnn-flatten-full/calibration.csv
+      hash: md5
+      md5: d6ee47459a4f3613c1194ed5654afdb8
+      size: 2252
+    - path: data/evaluation/crnn-flatten-full/confusion.csv
+      hash: md5
+      md5: 7cb5355f2d6da1f7fa90b0fdcdac10e6
+      size: 2286
+    - path: data/evaluation/crnn-flatten-full/metrics.json
+      hash: md5
+      md5: 95a957f32c7a167d9093f4e61695532e
+      size: 2695
+    - path: data/evaluation/crnn-flatten-full/misreads.csv
+      hash: md5
+      md5: 2adba845386be777137702e120467202
+      size: 26340
+    - path: data/evaluation/crnn-flatten-full/per_group.csv
+      hash: md5
+      md5: 8bf3ebfda21951db031d4d0f6cec20e9
+      size: 1312
