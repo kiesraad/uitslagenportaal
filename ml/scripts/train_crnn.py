@@ -28,7 +28,7 @@ from torch.utils.data import DataLoader
 
 from scripts.augment import AUGMENT_CHANCE, augment
 from scripts.ocr_models import OCR_MODELS
-from scripts.tracking import set_experiment, set_tags, split_md5
+from scripts.tracking import discard_stale_checkpoints, set_experiment, set_tags, split_md5
 
 EXPERIMENT = "number-reader-training"
 CHECKPOINT_ROOT = Path("data/train-checkpoints")
@@ -141,7 +141,7 @@ def read_with_loss(
             logits = model(pixels.to(device), widths)
         logits = logits.float()
         lengths = frame_counts(widths)
-        losses += (-text_log_probability(logits.log_softmax(dim=-1), lengths, texts)).tolist()
+        losses += (-text_log_probability(logits.log_softmax(dim=-1), lengths, texts, zero_infinity=True)).tolist()
         logits = logits.cpu()
         log_probs = logits.log_softmax(dim=-1)
         for i, length in enumerate(lengths.tolist()):
@@ -160,7 +160,7 @@ def fit_temperature(logits: list[torch.Tensor], texts: list[str]) -> float:
     def closure():
         optimizer.zero_grad()
         log_probs = (padded / log_temperature.exp()).log_softmax(dim=-1)
-        loss = -text_log_probability(log_probs, lengths, texts).mean()
+        loss = -text_log_probability(log_probs, lengths, texts, zero_infinity=True).mean()
         loss.backward()
         return loss
 
@@ -192,7 +192,8 @@ def train_epoch(
     for pixels, widths, texts in loader:
         with bf16_autocast(device):
             logits = model(pixels.to(device), widths)
-        loss = -text_log_probability(logits.float().log_softmax(dim=-1), frame_counts(widths), texts).mean()
+        log_probs = logits.float().log_softmax(dim=-1)
+        loss = -text_log_probability(log_probs, frame_counts(widths), texts, zero_infinity=True).mean()
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
         # The norm before clipping, which shows how often the clip applies.
@@ -269,6 +270,7 @@ def train(config: dict, name: str, split: Path, crops: Path, output: Path, jobs:
         "run_id": None,
     }
     best_weights = None
+    discard_stale_checkpoints(CHECKPOINT_ROOT / name, config)
     checkpoint = CHECKPOINT_ROOT / name / "last.pt"
     if checkpoint.exists():
         logger.info("Resuming from %s", checkpoint)

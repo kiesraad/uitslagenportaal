@@ -22,7 +22,7 @@ from transformers import (
 )
 from transformers.trainer_utils import get_last_checkpoint
 
-from scripts.tracking import set_experiment, set_tags, split_md5
+from scripts.tracking import discard_stale_checkpoints, set_experiment, set_tags, split_md5
 
 EXPERIMENT = "number-reader-training"
 MAX_NEW_TOKENS = 8  # as `TrOCRReader` generates
@@ -96,7 +96,8 @@ def main():
 
     split, crops, output = Path(args.split), Path(args.crops), Path(args.output)
     checkpoints = CHECKPOINT_ROOT / train["name"]
-    last_checkpoint = get_last_checkpoint(checkpoints) if checkpoints.is_dir() else None
+    discard_stale_checkpoints(checkpoints, train)
+    last_checkpoint = get_last_checkpoint(checkpoints)
     if last_checkpoint:
         logger.info("Resuming from %s", last_checkpoint)
 

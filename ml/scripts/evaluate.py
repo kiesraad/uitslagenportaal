@@ -28,7 +28,9 @@ def get_args():
     parser.add_argument("crops_csv", help="The test split, listing crops as crops.csv does")
     parser.add_argument("crops", help="The output of extract_crops")
     parser.add_argument("output")
-    parser.add_argument("--reader", required=True, help="A key of `evaluate.readers` or `evaluate.trained`")
+    parser.add_argument(
+        "--reader", required=True, help="A key of `evaluate.readers`, `evaluate.trained` or `evaluate.retired`"
+    )
     return parser.parse_args()
 
 
@@ -187,7 +189,8 @@ def main():
     """Read the crops of a sample of the test split with a reader, and write and log to MLflow how well it did."""
     params = api.params_show()["evaluate"]
     args = get_args()
-    reader_config = (params["readers"] | params["trained"])[args.reader]
+    trained = params["trained"] | params["retired"]
+    reader_config = (params["readers"] | trained)[args.reader]
     config = dict(reader_config)
     pages = config.pop("pages", params["pages"])
     set_experiment(EXPERIMENT)
@@ -238,7 +241,7 @@ def main():
     with mlflow.start_run(run_name=args.reader):
         # MLflow tags the git commit itself, as `mlflow.source.git.commit`.
         set_tags({"split_md5": split_md5()})
-        if args.reader in params["trained"]:
+        if args.reader in trained:
             checkpoint = reader_config["checkpoint"]
             training_run = json.loads((Path(checkpoint) / "training_run.json").read_text())
             set_tags({"training_run_id": training_run["run_id"], "model_md5": locked_out_md5(checkpoint)})
