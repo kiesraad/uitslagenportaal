@@ -150,7 +150,8 @@ uv run ml/scripts/browse_crops.py --view test-check --split test --written --tak
 ## split
 
 The `split` stage writes `train.csv`, `validate.csv` and `test.csv`, listing crops as `crops.csv` does, in the shares
-of `params.yaml`. It splits by gemeente, so no handwriting is in two splits, and puts each model in every split. Half
+of `params.yaml`, with the `md5` of each crop's PNG, so the split changes whenever a crop it lists does; the stages
+after it depend on the split alone. It splits by gemeente, so no handwriting is in two splits, and puts each model in every split. Half
 the crops are blank, nearly all 0, so only `split.blank` of them is kept, as a share of the written crops. A blank crop
 whose label isn't 0 is left out: the PV and the 510b disagree, or the area was placed wrong.
 

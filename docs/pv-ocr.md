@@ -132,6 +132,9 @@ with Tesseract's orientation detection (`pv_ocr/utils/orientation.py`). That tak
 `extract_crops` and `split`. `ml/params.yaml` holds the params, such as `jobs`, the number of worker processes; no
 stage depends on it, so changing it reruns nothing.
 
+The stages after `split` read `crops/` but depend on `split/` alone. Each split CSV holds the md5 of every crop it
+lists, so a change to the crop images reaches them through `split/`, and DVC checks the 283k crops only for `split`.
+
 Any change in `testdata/` reruns `toc`, also a new or replaced 510b, which it doesn't read. Where no PV changed,
 `dvc commit toc` records the new state without running it.
 
