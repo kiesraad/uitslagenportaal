@@ -138,7 +138,7 @@ stages:
       hash: md5
       md5: b25881a4a05c94652a558c08592e4564
       size: 581932
-  evaluate@trocr-base:
+  evaluate_readers@trocr-base:
     cmd: python -m scripts.evaluate data/split/test.csv data/crops 
       data/evaluation/trocr-base --reader trocr-base
     deps:
@@ -201,7 +201,7 @@ stages:
       hash: md5
       md5: 76c068578d135c4759fdb336c6834050
       size: 1232
-  evaluate@trocr-small:
+  evaluate_readers@trocr-small:
     cmd: python -m scripts.evaluate data/split/test.csv data/crops 
       data/evaluation/trocr-small --reader trocr-small
     deps:
@@ -314,7 +314,7 @@ stages:
       md5: 59895a7c10f973b043bff90042d24f03.dir
       size: 1339309857
       nfiles: 7
-  evaluate_trained@trocr-base-finetuned:
+  evaluate_trained_retired@trocr-base-finetuned:
     cmd: python -m scripts.evaluate data/split/test.csv data/crops 
       data/evaluation/trocr-base-finetuned --reader trocr-base-finetuned
     deps:
@@ -357,7 +357,7 @@ stages:
         evaluate.macro-min-crops: 200
         evaluate.pages: 300
         evaluate.random-seed: 0
-        evaluate.trained.trocr-base-finetuned:
+        evaluate.retired.trocr-base-finetuned:
           reader: trocr
           checkpoint: data/models/trocr-base-finetuned
           digits_only: true
@@ -382,7 +382,7 @@ stages:
       hash: md5
       md5: 94b8ce0cf82f6dfe861f23232ad00d0f
       size: 1163
-  evaluate_trained@trocr-base-finetuned-full:
+  evaluate_trained_retired@trocr-base-finetuned-full:
     cmd: python -m scripts.evaluate data/split/test.csv data/crops 
       data/evaluation/trocr-base-finetuned-full --reader 
       trocr-base-finetuned-full
@@ -426,7 +426,7 @@ stages:
         evaluate.macro-min-crops: 200
         evaluate.pages: 300
         evaluate.random-seed: 0
-        evaluate.trained.trocr-base-finetuned-full:
+        evaluate.retired.trocr-base-finetuned-full:
           reader: trocr
           checkpoint: data/models/trocr-base-finetuned
           digits_only: true
@@ -452,7 +452,7 @@ stages:
       hash: md5
       md5: db520efb170ba797e9615824c266d604
       size: 1312
-  evaluate@trocr-base-digits:
+  evaluate_readers@trocr-base-digits:
     cmd: python -m scripts.evaluate data/split/test.csv data/crops 
       data/evaluation/trocr-base-digits --reader trocr-base-digits
     deps:
@@ -516,7 +516,7 @@ stages:
       hash: md5
       md5: 72834c50d7b941e6b3b6f8c8400ced42
       size: 1143
-  evaluate@trocr-base-full:
+  evaluate_readers@trocr-base-full:
     cmd: python -m scripts.evaluate data/split/test.csv data/crops 
       data/evaluation/trocr-base-full --reader trocr-base-full
     deps:
@@ -580,7 +580,7 @@ stages:
       hash: md5
       md5: 1cd2d89cef54b54a0e9cf10deccde0ba
       size: 1387
-  train_crnn@crnn-attention:
+  train_crnn_attention:
     cmd: python -m scripts.train_crnn data/split data/crops 
       data/models/crnn-attention --variant crnn-attention
     deps:
@@ -640,7 +640,7 @@ stages:
       md5: 1a22e55eb398b8ce9ef9d6e64080ebbb.dir
       size: 16176248
       nfiles: 4
-  train_crnn@crnn-flatten:
+  train_crnn_flatten:
     cmd: python -m scripts.train_crnn data/split data/crops 
       data/models/crnn-flatten --variant crnn-flatten
     deps:
@@ -814,7 +814,7 @@ stages:
       hash: md5
       md5: dbecab8cbbe9024e17a244c61d4c1937
       size: 1113
-  evaluate_trained@crnn-flatten:
+  evaluate_trained_retired@crnn-flatten:
     cmd: python -m scripts.evaluate data/split/test.csv data/crops 
       data/evaluation/crnn-flatten --reader crnn-flatten
     deps:
@@ -857,7 +857,7 @@ stages:
         evaluate.macro-min-crops: 200
         evaluate.pages: 300
         evaluate.random-seed: 0
-        evaluate.trained.crnn-flatten:
+        evaluate.retired.crnn-flatten:
           reader: crnn
           checkpoint: data/models/crnn-flatten
     outs:
@@ -949,7 +949,7 @@ stages:
       hash: md5
       md5: fca3c9de2e92c60b5a759a8416ee51c6
       size: 1325
-  evaluate_trained@crnn-flatten-full:
+  evaluate_trained_retired@crnn-flatten-full:
     cmd: python -m scripts.evaluate data/split/test.csv data/crops 
       data/evaluation/crnn-flatten-full --reader crnn-flatten-full
     deps:
@@ -992,7 +992,7 @@ stages:
         evaluate.macro-min-crops: 200
         evaluate.pages: 300
         evaluate.random-seed: 0
-        evaluate.trained.crnn-flatten-full:
+        evaluate.retired.crnn-flatten-full:
           reader: crnn
           checkpoint: data/models/crnn-flatten
           pages:

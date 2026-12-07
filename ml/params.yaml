@@ -42,7 +42,8 @@ train_crnn:
     # How much more often a crop with 3 or 4 digits is drawn than a shorter one.
     long-weight: 2.0
     random-seed: 0
-  # The model of each goes to `data/models/<name>`; `height-pooling` is `attention` or `flatten`.
+  # Each has a `train_crnn_<variant>` stage, writing `data/models/crnn-<variant>`; `height-pooling` is `attention` or
+  # `flatten`.
   variants:
     crnn-attention:
       height-pooling: attention
@@ -82,8 +83,18 @@ evaluate:
       checkpoint: microsoft/trocr-base-handwritten
       revision: eaacaf452b06415df8f10bb6fad3a4c11e609406
       pages: null
-  # Readers of a model of the `train_hf` or `train_crnn` stage, which their evaluation depends on.
+  # Readers of a model of a `train_crnn_<variant>` stage, which their evaluation depends on.
   trained:
+    crnn-attention:
+      reader: crnn
+      checkpoint: data/models/crnn-attention
+    crnn-attention-full:
+      reader: crnn
+      checkpoint: data/models/crnn-attention
+      pages: null
+  # As `trained`, for models no longer worked on, kept for reference in the frozen `evaluate_trained_retired`; move one
+  # to `trained` to evaluate it again.
+  retired:
     trocr-base-finetuned:
       reader: trocr
       checkpoint: data/models/trocr-base-finetuned
@@ -93,16 +104,9 @@ evaluate:
       checkpoint: data/models/trocr-base-finetuned
       digits_only: true
       pages: null
-    crnn-attention:
-      reader: crnn
-      checkpoint: data/models/crnn-attention
     crnn-flatten:
       reader: crnn
       checkpoint: data/models/crnn-flatten
-    crnn-attention-full:
-      reader: crnn
-      checkpoint: data/models/crnn-attention
-      pages: null
     crnn-flatten-full:
       reader: crnn
       checkpoint: data/models/crnn-flatten

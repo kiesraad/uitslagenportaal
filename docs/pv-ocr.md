@@ -113,17 +113,17 @@ directory. `docker compose exec ml dvc pull` fetches it, about 9 GB for the test
 
 `ml/dvc.yaml` defines the stages, each rerun only when its dependencies or params changed; paths are in `ml/data/`:
 
-| Stage                     | Reads                                          | Writes                                 |
-|---------------------------|------------------------------------------------|----------------------------------------|
-| `toc`                     | `testdata/`, the TOC code                      | `tocs.json`                            |
-| `orientations`            | `testdata/`, `tocs.json`                       | `orientations.json`                    |
-| `extract_crops`           | `testdata/`, `tocs.json`, `orientations.json`  | `crops/`                               |
-| `split`                   | `crops/`                                       | `split/`                               |
-| `train_hf`                | `split/`, `crops/`                             | `models/<name>/`                       |
-| `train_crnn@<name>`       | `split/`, `crops/`                             | `models/<name>/`                       |
-| `attention_maps`          | `models/crnn-attention/`, `split/validate.csv` | `evaluation/crnn-attention/attention/` |
-| `evaluate@<name>`         | `split/test.csv`, `crops/`, the reader code    | `evaluation/<name>/`                   |
-| `evaluate_trained@<name>` | as `evaluate`, and the model in `models/`      | `evaluation/<name>/`                   |
+| Stage                     | Reads                                             | Writes                                 |
+|---------------------------|---------------------------------------------------|----------------------------------------|
+| `toc`                     | `testdata/`, the TOC code                         | `tocs.json`                            |
+| `orientations`            | `testdata/`, `tocs.json`                          | `orientations.json`                    |
+| `extract_crops`           | `testdata/`, `tocs.json`, `orientations.json`     | `crops/`                               |
+| `split`                   | `crops/`                                          | `split/`                               |
+| `train_hf`                | `split/`, `crops/`                                | `models/<name>/`                       |
+| `train_crnn_<variant>`    | `split/`, `crops/`                                | `models/crnn-<variant>/`               |
+| `attention_maps`          | `models/crnn-attention/`, `split/validate.csv`    | `evaluation/crnn-attention/attention/` |
+| `evaluate_readers@<name>` | `split/test.csv`, `crops/`, the reader code       | `evaluation/<name>/`                   |
+| `evaluate_trained@<name>` | as `evaluate_readers`, and the model in `models/` | `evaluation/<name>/`                   |
 
 `toc` is a full table-of-contents pass over the test set; it depends on `pv_toc.py` and `pv_classifier.py` in the
 backend, so changing those reruns it. `orientations` stores the rotation of each page `extract_crops` reads, found
@@ -136,6 +136,11 @@ Any change in `testdata/` reruns `toc`, also a new or replaced 510b, which it do
 `dvc commit toc` records the new state without running it.
 
 A full run takes hours.
+
+`train_hf`, `train_crnn_flatten`, the `evaluate_readers` baselines and `evaluate_trained_retired` are frozen:
+`crnn-attention` is the model worked on, and the others are kept as a reference. `repro` skips a frozen stage, and
+`pull` still fetches its outputs. DVC cannot freeze one entry of a `foreach`, so a reader no longer evaluated moves to
+`evaluate.retired`, with its entry in `dvc.lock` renamed to match, and back again to run it.
 
 ```bash
 docker compose exec ml dvc repro                  # every stage that is out of date
@@ -155,14 +160,15 @@ there.
 #### Evaluating number readers
 
 A number reader reads the handwritten number in a crop: `NumberReader` in `backend/pv_ocr/readers/` takes a batch of
-crops and returns, per crop, its digits and a confidence. `get_reader` picks one by name. The `evaluate` stage runs
-once per entry in `evaluate.readers` of `ml/params.yaml`, as `evaluate@<name>`, so a reader whose code or entry did
-not change is not run again. [ml/data/README.md](../ml/data/README.md#evaluation) describes the scores.
+crops and returns, per crop, its digits and a confidence. `get_reader` picks one by name. The `evaluate_readers` stage
+runs once per entry in `evaluate.readers` of `ml/params.yaml`, as `evaluate_readers@<name>`, so a reader whose code or
+entry did not change is not run again. The stage is frozen, as its readers are the TrOCR baselines; remove `frozen` in
+`ml/dvc.yaml` to evaluate a new reader. [ml/data/README.md](../ml/data/README.md#evaluation) describes the scores.
 
 ```bash
-docker compose exec ml dvc repro evaluate             # every reader
-docker compose exec ml dvc repro evaluate@trocr-small # one reader
-docker compose exec ml dvc metrics show               # the scores of every reader side by side
+docker compose exec ml dvc repro evaluate_readers             # every reader
+docker compose exec ml dvc repro evaluate_readers@trocr-small # one reader
+docker compose exec ml dvc metrics show                       # the scores of every reader side by side
 ```
 
 The runs are logged to the MLflow server of the `mlops` chart (see [deployments.md](deployments.md#mlops-chart)).
@@ -177,7 +183,7 @@ kubectl -n mlops port-forward --address 127.0.0.1,172.17.0.1 svc/mlflow 5005:80 
 
 The UI is at <http://localhost:5005>.
 
-`CRNNReader` (`crnn`) reads a model of the `train_crnn` stage. It is small enough to evaluate on a CPU, and reads its
+`CRNNReader` (`crnn`) reads a model of a `train_crnn_<variant>` stage. It is small enough to evaluate on a CPU, and reads its
 confidence as the probability of its digits summed over every CTC alignment.
 
 To add a reader, subclass `NumberReader`, register it in `READERS` in `pv_ocr/readers/__init__.py`, and add an entry
@@ -203,8 +209,8 @@ as the tag `training_run_id`, with the model's hash from `dvc.lock` as `model_md
 The model lives in the DVC output `data/models/<name>/`, pushed to the remote with the rest of the data; that is the
 source of truth. MLflow holds the training and evaluation runs only, without a model registry.
 
-The `train_crnn` stage trains a CRNN from scratch instead, once per entry in `train_crnn.variants`, as
-`train_crnn@<name>`; each takes the `train_crnn.defaults` it does not set. The variants differ in how the CNN's rows of
+The `train_crnn_<variant>` stages train a CRNN from scratch instead, one per entry in `train_crnn.variants`; each
+takes the `train_crnn.defaults` it does not set. The variants differ in how the CNN's rows of
 features are collapsed: `attention` weighs them per frame, so a frame can follow its digits rather than the row below,
 and `flatten` projects them all. It trains mostly on augmented crops (`scripts/augment.py`): strokes of other crops
 pasted at the edges, a moved crop box, on some slight rotation, shear and scaling, thicker, thinner or fainter ink, blur
@@ -214,7 +220,8 @@ sample of validate crops, read correctly and misread, and logs it to its trainin
 under the names the Trainer of `train_hf` uses: every 100 steps `loss`, `grad_norm` and `learning_rate`, per epoch
 `eval_loss` and `eval_exact_match`, the latter also per model, and at the end `train_loss` and `best_exact_match`; it
 also logs `eval_macro_exact_match`, over the models with at least `evaluate.macro-min-crops` crops as in the evaluation.
-Compare the variants with `evaluate_trained@crnn-attention` and `evaluate_trained@crnn-flatten`.
+`flatten` scored the same as `attention` on the test split, so `crnn-flatten` is retired and `crnn-attention` kept, for
+its attention maps.
 
 Training on the full train split needs a GPU; on a CPU it is far too slow.
 
