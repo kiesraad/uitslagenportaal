@@ -97,8 +97,8 @@ their footer, are labelled from the first 510b as that N 10 model, or left out w
 leaves a count blank when it did not change, so a blank crop of a corrigendum says nothing about its label. For a
 corrigendum, `changed` says whether the count differs from the `_origineel`. `text` is what a reader should read:
 `""` for a blank crop, else the label, also where 0 is written as a dash, so a reader learns to tell nothing written
-from a written 0. A label can still differ from what is written, where the PV and the 510b disagree: with centrale
-stemopneming (N 10-2) the gemeentelijk stembureau counts the votes again, and the 510b holds its count. A crop covers
+from a written 0. With centrale stemopneming (N 10-2) the stembureau enters nothing in the tally software, so the 510b 
+holds the count of the gemeentelijk stembureau rather than what is written; split leaves N 10-2 out. A crop covers
 its row or field, and a third of its height below it, as many write on the bottom line; part of a neighbouring number
 can show at the top or bottom.
 

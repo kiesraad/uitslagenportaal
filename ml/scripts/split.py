@@ -12,8 +12,9 @@ from dvc import api
 from scripts.extract_crops import CORRIGENDUM_MODELS, CSV_FIELDS
 
 SPLITS = ("train", "validate", "test")
-# Train only: the 510b holds the recount of the gemeentelijk stembureau, which differs from what is written in about 5%.
-RECOUNTED = {("N10-2", "votes-cast"), ("N10-2", "differences")}
+CENTRALLY_COUNTED_MODELS = {"N10-2"}
+"""Models left out of every split: with centrale stemopneming the stembureau enters nothing in the tally software, so
+the 510b holds the count of the gemeentelijk stembureau, not what is written."""
 SPLIT_CSV_FIELDS = CSV_FIELDS + ["md5"]
 """The columns of `crops.csv` and each crop's md5, so the split changes when a crop image it lists does."""
 
@@ -103,11 +104,17 @@ def main():
     args = get_args()
     rows = list(csv.DictReader((Path(args.crops) / "crops.csv").open()))
     total = sum(params[split] for split in SPLITS)
-    # A generator each, so a change in the blank crops does not move gemeenten to another split.
+    # A generator each, so the draws of `select` don't change the order `assign` takes gemeenten in; the blank crops
+    # still count towards the shares, so a change in them can move a gemeente.
     selected = select(rows, params["blank"], random.Random(params["random-seed"]))
     splits = assign(selected, {split: params[split] / total for split in SPLITS}, random.Random(params["random-seed"]))
-    for split in ("validate", "test"):
-        splits[split] = [row for row in splits[split] if (row["model"], row["content"]) not in RECOUNTED]
+    # Left out after `assign`, so the other models keep the gemeenten of their splits.
+    splits = {
+        split: [
+            row for row in split_rows if row["model"] not in CENTRALLY_COUNTED_MODELS
+        ]
+        for split, split_rows in splits.items()
+    }
 
     for row in (row for selected in splits.values() for row in selected):
         with (Path(args.crops) / row["path"]).open("rb") as file:
