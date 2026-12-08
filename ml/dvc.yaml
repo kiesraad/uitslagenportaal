@@ -49,13 +49,14 @@ stages:
     - split.random-seed
     outs:
     - data/split
+  # The stages below read data/crops but depend on data/split only: its md5 column changes with each crop it
+  # lists, and checking the crops for every stage would make `dvc status` slow.
   # Frozen, as the CRNN is the model worked on: `repro` skips it and `pull` still fetches its model.
   train_hf:
     frozen: true
     cmd: python -m scripts.train_hf data/split data/crops data/models/${train_hf.name}
     deps:
     - data/split
-    - data/crops
     - scripts/train_hf.py
     - scripts/tracking.py
     - ../backend/pv_ocr/readers/__init__.py
@@ -68,7 +69,6 @@ stages:
     cmd: python -m scripts.train_crnn data/split data/crops data/models/crnn-attention --variant crnn-attention
     deps:
     - data/split
-    - data/crops
     - scripts/train_crnn.py
     - scripts/augment.py
     - scripts/tracking.py
@@ -87,7 +87,6 @@ stages:
     cmd: python -m scripts.train_crnn data/split data/crops data/models/crnn-flatten --variant crnn-flatten
     deps:
     - data/split
-    - data/crops
     - scripts/train_crnn.py
     - scripts/augment.py
     - scripts/tracking.py
@@ -107,7 +106,6 @@ stages:
     deps:
     - data/models/crnn-attention
     - data/split/validate.csv
-    - data/crops
     - scripts/attention_maps.py
     - scripts/tracking.py
     - ../backend/pv_ocr/readers/__init__.py
@@ -124,7 +122,6 @@ stages:
       cmd: python -m scripts.evaluate data/split/test.csv data/crops data/evaluation/${key} --reader ${key}
       deps:
       - data/split/test.csv
-      - data/crops
       - scripts/evaluate.py
       - scripts/tracking.py
       - ../backend/pv_ocr/readers/__init__.py
@@ -150,7 +147,6 @@ stages:
       cmd: python -m scripts.evaluate data/split/test.csv data/crops data/evaluation/${key} --reader ${key}
       deps:
       - data/split/test.csv
-      - data/crops
       - ${item.checkpoint}
       - scripts/evaluate.py
       - scripts/tracking.py
@@ -178,7 +174,6 @@ stages:
       cmd: python -m scripts.evaluate data/split/test.csv data/crops data/evaluation/${key} --reader ${key}
       deps:
       - data/split/test.csv
-      - data/crops
       - ${item.checkpoint}
       - scripts/evaluate.py
       - scripts/tracking.py

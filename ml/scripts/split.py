@@ -1,5 +1,6 @@
 import argparse
 import csv
+import hashlib
 import logging
 import random
 import re
@@ -13,6 +14,8 @@ from scripts.extract_crops import CORRIGENDUM_MODELS, CSV_FIELDS
 SPLITS = ("train", "validate", "test")
 # Train only: the 510b holds the recount of the gemeentelijk stembureau, which differs from what is written in about 5%.
 RECOUNTED = {("N10-2", "votes-cast"), ("N10-2", "differences")}
+SPLIT_CSV_FIELDS = CSV_FIELDS + ["md5"]
+"""The columns of `crops.csv` and each crop's md5, so the split changes when a crop image it lists does."""
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +97,8 @@ def assign(rows: list[dict], shares: dict[str, float], rng: random.Random) -> di
 
 
 def main():
-    """Split the crops in `crops` into a CSV per split in `output`, listing the crops as `crops.csv` does."""
+    """Split the crops in `crops` into a CSV per split in `output`, listing the crops as `crops.csv` does, with the md5
+    of each crop's PNG."""
     params = api.params_show()["split"]
     args = get_args()
     rows = list(csv.DictReader((Path(args.crops) / "crops.csv").open()))
@@ -105,11 +109,15 @@ def main():
     for split in ("validate", "test"):
         splits[split] = [row for row in splits[split] if (row["model"], row["content"]) not in RECOUNTED]
 
+    for row in (row for selected in splits.values() for row in selected):
+        with (Path(args.crops) / row["path"]).open("rb") as file:
+            row["md5"] = hashlib.file_digest(file, "md5").hexdigest()
+
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
     for split, selected in splits.items():
         with (output / f"{split}.csv").open("w", newline="") as file:
-            writer = csv.DictWriter(file, CSV_FIELDS)
+            writer = csv.DictWriter(file, SPLIT_CSV_FIELDS)
             writer.writeheader()
             writer.writerows(selected)
         blank = sum(row["blank"] == "True" for row in selected)

@@ -175,12 +175,22 @@ def beam_search_digits(log_probs: torch.Tensor, length: int, width: int = BEAM_W
     return max(beams, key=lambda prefix: sum(beams[prefix]))
 
 
-def text_log_probability(log_probs: torch.Tensor, lengths: torch.Tensor, texts: list[str]) -> torch.Tensor:
+def text_log_probability(
+    log_probs: torch.Tensor, lengths: torch.Tensor, texts: list[str], zero_infinity: bool = False
+) -> torch.Tensor:
     """Per crop, the log-probability of its text over every CTC alignment, from `(frames, crops, CTC_CLASSES)`
-    log-probabilities; -inf where its frames cannot hold the text."""
+    log-probabilities; -inf where its frames cannot hold the text, or 0 with `zero_infinity`, so such a crop adds
+    nothing to a training loss instead of making it infinite."""
     targets = torch.tensor([int(digit) + 1 for text in texts for digit in text], dtype=torch.long)
     target_lengths = torch.tensor([len(text) for text in texts])
-    return -F.ctc_loss(log_probs, targets.to(log_probs.device), lengths, target_lengths, reduction="none")
+    return -F.ctc_loss(
+        log_probs,
+        targets.to(log_probs.device),
+        lengths,
+        target_lengths,
+        reduction="none",
+        zero_infinity=zero_infinity,
+    )
 
 
 class CRNNReader(NumberReader):

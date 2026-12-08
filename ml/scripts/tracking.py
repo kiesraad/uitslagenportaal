@@ -1,11 +1,16 @@
-"""MLflow and dvc.lock helpers shared by the training and evaluation scripts."""
+"""MLflow, dvc.lock and checkpoint helpers shared by the training and evaluation scripts."""
 
+import json
+import logging
 import os
+import shutil
 from pathlib import Path
 
 import mlflow
 import yaml
 from mlflow.exceptions import MlflowException
+
+logger = logging.getLogger(__name__)
 
 
 def set_experiment(name: str):
@@ -38,3 +43,15 @@ def locked_out_md5(path: str) -> str | None:
 
 def split_md5() -> str | None:
     return stage_out_md5("split", "data/split")
+
+
+def discard_stale_checkpoints(directory: Path, config: dict):
+    """Delete the checkpoints in `directory` when they were saved under another config or split, so a run resumes
+    only its own interrupted training; then record the current ones there."""
+    stamp = {"config": config, "split_md5": split_md5()}
+    record = directory / "run-config.json"
+    if directory.is_dir() and (not record.exists() or json.loads(record.read_text()) != stamp):
+        logger.warning("%s: saved under another config or split, starting afresh", directory)
+        shutil.rmtree(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    record.write_text(json.dumps(stamp))

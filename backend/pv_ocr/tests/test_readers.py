@@ -337,6 +337,18 @@ def test_text_log_probability_is_infinite_when_frames_cannot_hold_text(crnn):
     assert result.item() == -float("inf")
 
 
+def test_text_log_probability_with_zero_infinity_gives_finite_gradient(crnn):
+    import torch
+
+    logits = torch.zeros((2, 1, crnn.CTC_CLASSES), requires_grad=True)
+
+    result = crnn.text_log_probability(logits.log_softmax(dim=-1), torch.tensor([2]), ["11"], zero_infinity=True)
+    result.sum().backward()
+
+    assert result.item() == 0
+    assert torch.isfinite(logits.grad).all()
+
+
 @pytest.fixture
 def checkpoint(crnn, tmp_path):
     """A randomly initialised, untrained checkpoint."""
