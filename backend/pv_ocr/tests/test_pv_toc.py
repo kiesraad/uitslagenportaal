@@ -175,6 +175,9 @@ def section_title() -> TocEntry:
 INFER_CASES = [
     pytest.param([start(5), start(None), start(7)], [5, 6, 7], [1], id="unreadable-number-between-neighbours"),
     pytest.param([start(5), start(5), start(7)], [5, 6, 7], [1], id="repeated-number"),
+    pytest.param(
+        [start(4), start(5), start(5), start(7)], [4, 5, 6, 7], [2], id="repeated-number-after-a-trusted-list"
+    ),
     pytest.param([start(5), start(3), start(7)], [5, 6, 7], [1], id="number-below-the-previous-list"),
     pytest.param([start(5), start(None), start(8)], [5, None, 8], [], id="wider-gap-is-left-unknown"),
     pytest.param([start(4), start(None)], [4, None], [], id="no-list-after-is-left-unknown"),

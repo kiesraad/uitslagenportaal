@@ -47,8 +47,9 @@ def main():
     pdfs = collect_pdfs([root], "**/*.pdf")
 
     with parallel_map(params["jobs"]) as run:
+        # The later stages read the entries; the version is for the database.
         tocs = {
-            pdf.relative_to(root).as_posix(): toc.to_json() if toc else None
+            pdf.relative_to(root).as_posix(): toc.to_json()["entries"] if toc else None
             for pdf, toc in zip(pdfs, run(determine_toc, pdfs))
         }
 

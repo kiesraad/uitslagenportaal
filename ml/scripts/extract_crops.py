@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import zlib
+from collections import Counter
 from functools import lru_cache, partial
 from pathlib import Path
 from typing import NamedTuple
@@ -56,6 +57,11 @@ Faint row lines can cut a table of digit boxes short. Digit boxes are the more s
 layout one row off, whose extra row falls past the last candidate."""
 COUNT_DETECTOR = CountFieldDetector()
 CANDIDATES_PER_TABLE = 25
+MIN_PAGES_TO_COMPARE = 3
+"""Candidate pages a PV needs before one is compared with the others."""
+MAX_SIZE_DEVIATION = 0.25
+"""How much a candidate page's areas can be narrower, or lower or higher, than the PV's median. Wider can be another
+layout of the same PV: a list printed with wider boxes."""
 BOTTOM_PADDING = 0.35
 """Many write on the bottom line of a row, so digits run into the row below, by up to a third of a row; seldom above."""
 RIGHT_PADDING = 0.25
@@ -73,7 +79,24 @@ COUNT_REASONS = {
     "I": "meer getelde stembiljetten",
     "J": "minder getelde stembiljetten",
 }
-CSV_FIELDS = ["path", "pdf", "model", "page", "content", "field", "label", "text", "blank", "changed", "saved"]
+CSV_FIELDS = [
+    "path",
+    "pdf",
+    "model",
+    "page",
+    "content",
+    "field",
+    "label",
+    "text",
+    "blank",
+    "changed",
+    "saved",
+    "x",
+    "y",
+    "width",
+    "height",
+]
+"""`x`…`height` are the area on the deskewed page, without the padding a saved crop adds."""
 
 
 def get_args():
@@ -172,6 +195,41 @@ def candidate_areas(
         return None
     # Rows past the last candidate are empty.
     return [(field, area) for field, area in areas if field in counts], len(areas), max(columns, default=-1) + 1
+
+
+def short_tables(areas: list[tuple[str, Box]], list_number: int, counts: dict) -> dict[int, str]:
+    """The candidate tables on a page, by their index in the list, with fewer rows than the 510b has candidates left,
+    and how many. A missed row shifts the candidates below it, and a table started too low those of all its rows."""
+    candidates = sum(1 for field in counts if field.startswith(f"L{list_number}-"))
+    rows = Counter(candidate_table(field) for field, _ in areas)
+    short = {}
+    for table, found in sorted(rows.items()):
+        expected = min(CANDIDATES_PER_TABLE, candidates - table * CANDIDATES_PER_TABLE)
+        if found < expected:
+            short[table] = f"{found} of {expected} rows"
+    return short
+
+
+def candidate_table(field: str) -> int:
+    """The index in its list of the table a candidate's field (`L<list>-<candidate>`) is in."""
+    return (int(field.split("-")[1]) - 1) // CANDIDATES_PER_TABLE
+
+
+def off_size_pages(rows: list[dict]) -> dict[int, str]:
+    """The candidate pages whose areas are much narrower, or lower or higher, than those on the PV's other candidate
+    pages, with why: their areas take in part of a box or row, or miss one."""
+    sizes = {}
+    for page in {row["page"] for row in rows if PageContent(row["content"]) in LIST_CONTENTS}:
+        areas = [row for row in rows if row["page"] == page]
+        sizes[page] = (np.median([row["width"] for row in areas]), np.median([row["height"] for row in areas]))
+    if len(sizes) < MIN_PAGES_TO_COMPARE:
+        return {}
+    width, height = (np.median([size[i] for size in sizes.values()]) for i in (0, 1))
+    off = {}
+    for page, (w, h) in sizes.items():
+        if w < (1 - MAX_SIZE_DEVIATION) * width or abs(h - height) > MAX_SIZE_DEVIATION * height:
+            off[page] = f"areas {w:.0f}×{h:.0f} against {width:.0f}×{height:.0f} on the other pages"
+    return off
 
 
 def pick_detection(found: list[Placement]) -> Placement:
@@ -340,6 +398,13 @@ def extract(
                 if not areas:
                     skipped.append(entry["page"])
                     continue
+                if content in LIST_CONTENTS and (short := short_tables(areas, list_number, page_counts)):
+                    for table, reason in short.items():
+                        logger.info("Page %s: %s in table %d of the list, left out", entry["page"], reason, table + 1)
+                    areas = [(field, area) for field, area in areas if candidate_table(field) not in short]
+                    if not areas:
+                        skipped.append(entry["page"])
+                        continue
                 if debug:
                     cv2.imwrite(str(debug / f"{pdf.stem}_p{entry['page']}.png"), draw(gray, areas))
                 for field, (x, y, w, h) in areas:
@@ -355,6 +420,10 @@ def extract(
                         "label": page_counts[field],
                         "blank": is_blank(gray[y : y + h, x : x + w]),
                         "changed": "" if original is None or attached else counts[field] != original.get(field),
+                        "x": x,
+                        "y": y,
+                        "width": w,
+                        "height": h,
                     }
                     # What a reader should read: nothing where the field is blank.
                     row["text"] = "" if row["blank"] else str(row["label"])
@@ -362,6 +431,13 @@ def extract(
                     rows.append(row)
                     if row["saved"]:
                         crops.append((path, gray[y : y + h + round(BOTTOM_PADDING * h), x:right]))
+        if off := off_size_pages(rows):
+            for page, reason in sorted(off.items()):
+                logger.info("Page %s: %s, left out", page, reason)
+            skipped += sorted(off)
+            rows = [row for row in rows if row["page"] not in off]
+            kept = {row["path"] for row in rows}
+            crops = [(path, crop) for path, crop in crops if path.relative_to(output).as_posix() in kept]
         # Where many counts are blank that the 510b says are not, the PV was matched to the wrong stembureau, or its
         # pages to the wrong model. A corrigendum leaves unchanged counts blank, so cannot tell.
         nonzero = [row for row in rows if row["label"] and row["model"] not in CORRIGENDUM_MODELS]

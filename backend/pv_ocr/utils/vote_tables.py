@@ -11,6 +11,7 @@ Pages are greyscale arrays, as `render_page` gives. Thresholds without a measure
 `extract_crops` on a sample set of PVs and adjusting them until the areas and blank flags came out right.
 """
 
+import math
 import re
 from abc import ABC, abstractmethod
 from collections import defaultdict
@@ -31,10 +32,18 @@ type Box = tuple[int, int, int, int]  # x, y, width, height
 
 MAX_SKEW = 2.0
 """Degrees; more is a misreading of a short anchor, not a skewed scan."""
+MAX_TALL_ANCHOR_SKEW = 4.0
+"""Degrees, for an anchor at least `TALL_ANCHOR_SHARE` of the page high, whose edge is long enough to measure that."""
+TALL_ANCHOR_SHARE = 0.3
 BLACK = 120
 """Below this a label box is black, above it gray."""
+MIN_GRAY_BOX_CONTRAST = 15
+"""How much darker than the paper a gray label box is at least: 30–40 on most templates, where the paper in the digit
+boxes can be off-white by 10."""
 MAX_ROW = 0.045
 """Maximum height of a candidate row, as a share of the page height; they are about 0.025–0.03."""
+MIN_ROW = 0.018
+"""Minimum height of a candidate row, as a share of the page height; the lowest measure 0.02."""
 INK_LEVEL = 190
 """Below this a pixel is ink.
 
@@ -47,6 +56,18 @@ PAPER = {"borderType": cv2.BORDER_CONSTANT, "borderValue": 0}
 line."""
 PAPER_LEVEL = 230
 """From this an area's median is paper, not a gray column; the median of a vote area on paper measures 240 and up."""
+DIGIT_BOXES = 4
+"""A candidate's votes are written in four digit boxes of the same width, where the template prints them."""
+SIMILAR_WIDTH = 0.3
+"""Digit boxes are within 30% of each other's width."""
+MAX_MISSED_NUMBERS = 2
+"""Candidate numbers in a row printed too faint to find, as on Tilburg's column that fades to the bottom."""
+MAX_MISSED_NUMBERS_SHARE = 0.25
+"""Of the numbers found, the share that can be filled in as missed."""
+MAX_BOX_LINE_SHIFT = 0.15
+"""How far a line of ruled digit boxes can be off even spacing, as a share of a box."""
+MIN_LINE_DIP = 10
+"""How much darker a column median of a line is than the paper or shading on both sides of it."""
 
 
 def runs(flags: np.ndarray) -> list[tuple[int, int]]:
@@ -87,6 +108,50 @@ def fit_skew(ys: list[float], xs: list[float]) -> float:
     return float(np.degrees(np.arctan(slope)))
 
 
+def line_dips(profile: np.ndarray, reach: int) -> np.ndarray:
+    """How much darker each position of a profile is than the lightest within `reach` on its lighter side: high on a
+    line, low within or on the edge of a shaded strip."""
+    padded = np.pad(profile.astype(float), reach, mode="edge")
+    windows = np.lib.stride_tricks.sliding_window_view(padded, reach)
+    before, after = windows[: len(profile)].max(axis=1), windows[reach + 1 :].max(axis=1)
+    return np.minimum(before, after) - profile
+
+
+def last_digit_box_line(profile: np.ndarray, level: float) -> tuple[int, int] | None:
+    """The run in a column profile, starting where the digit boxes do, of the line ending the last of them: lines at or
+    below `level`, the first a box from the start and the others evenly spaced."""
+    lines = runs(profile <= level)
+    if len(lines) < DIGIT_BOXES:
+        return None
+    centres = [(a + b) / 2 for a, b in lines]
+    width = centres[1] - centres[0]
+    if abs(centres[0] - width) > MAX_BOX_LINE_SHIFT * width:
+        return None
+    last = 0
+    for _ in range(DIGIT_BOXES - 1):
+        target = centres[last] + width
+        last = min(range(len(lines)), key=lambda k: abs(centres[k] - target))
+        if abs(centres[last] - target) > MAX_BOX_LINE_SHIFT * width:
+            return None
+    return lines[last]
+
+
+def with_missed_numbers(centres: list[float]) -> list[float]:
+    """The centres of evenly spaced numbers, with those of a few numbers missed in between filled in: a gap of about
+    two or three of the usual gap. Missing more, the centres are not those of the numbers, but of halftone speckle."""
+    if len(centres) < 3:
+        return centres
+    usual = float(np.median(np.diff(centres)))
+    filled = centres[:1]
+    for centre in centres[1:]:
+        previous = filled[-1]
+        count = round((centre - previous) / usual)
+        if 2 <= count <= MAX_MISSED_NUMBERS + 1 and abs(centre - previous - count * usual) <= 0.1 * count * usual:
+            filled += [previous + (centre - previous) * k / count for k in range(1, count)]
+        filled.append(centre)
+    return filled if len(filled) - len(centres) <= MAX_MISSED_NUMBERS_SHARE * len(centres) else centres
+
+
 def split_merged_rows(table: list[Box]) -> list[Box]:
     """The rows, with one that is a whole number of rows high, where a line between them was missed, split up."""
     if len(table) < 3:
@@ -116,8 +181,10 @@ class VoteAreaDetector(ABC):
         if not anchors:
             return Detection(gray, [], 0)
         # Even one degree of skew shifts a vote area by much of a digit over the height of a table.
-        skew = self.skew(gray, max(anchors, key=lambda anchor: anchor[3]))
-        if 0.05 < abs(skew) <= MAX_SKEW:
+        tallest = max(anchors, key=lambda anchor: anchor[3])
+        skew = self.skew(gray, tallest)
+        max_skew = MAX_TALL_ANCHOR_SKEW if tallest[3] >= TALL_ANCHOR_SHARE * gray.shape[0] else MAX_SKEW
+        if 0.05 < abs(skew) <= max_skew:
             gray = rotate(gray, -skew)
             anchors = self.anchors(gray)
         # A row taller than any candidate row means rows were missed from there on; the rows above it keep their
@@ -147,17 +214,22 @@ class VoteAreaDetector(ABC):
         """Each table's vote areas, and whether its right border was estimated."""
 
     def skew(self, gray: np.ndarray, band: Box) -> float:
-        """Skew from the left edge of a solid band: the first dark run at least half the band wide on each line."""
+        """Skew from the left edge of a solid band: the start of the dark run through its middle on each line, on the
+        lines where that run is no wider than most, as a shaded row merged with the band starts further left."""
         x, y, bw, bh = band
         mask = self.mask(gray)
-        x0 = max(0, x - bw)
-        ys, xs = [], []
+        x0, middle = max(0, x - bw), x + bw // 2
+        ys, xs, widths = [], [], []
         for yy in range(y + bh // 20, y + bh - bh // 20, 4):
-            dark = np.flatnonzero(np.convolve(mask[yy, x0 : x + bw], np.ones(bw // 2), "valid") >= bw // 2 - 1)
-            if len(dark):
-                ys.append(yy)
-                xs.append(x0 + dark[0])
-        return fit_skew(ys, xs)
+            for a, b in runs(mask[yy, x0 : x + 2 * bw]):
+                if x0 + a <= middle < x0 + b:
+                    ys.append(yy)
+                    xs.append(x0 + a)
+                    widths.append(b - a)
+        if not widths:
+            return 0.0
+        narrow = np.array(widths) <= 1.1 * np.percentile(widths, 25)
+        return fit_skew(np.array(ys)[narrow].tolist(), np.array(xs)[narrow].tolist())
 
     def mask(self, gray: np.ndarray) -> np.ndarray:
         """Where the page is dark enough to be part of an anchor."""
@@ -168,8 +240,35 @@ class VoteAreaDetector(ABC):
         as a number column or label box."""
         h, w = gray.shape
         solid = cv2.morphologyEx(self.mask(gray).astype(np.uint8), cv2.MORPH_OPEN, kernel(0.012 * w, 0.02 * h))
+        bands = [self.without_shaded_rows(solid, box) for box in components(solid)]
         # Narrower areas are heavy handwriting, wider ones are bars.
-        return sorted(box for box in components(solid) if 0.028 * w < box[2] < 0.08 * w and box[3] >= 0.6 * box[2])
+        return sorted(box for box in bands if 0.028 * w < box[2] < 0.08 * w and box[3] >= 0.6 * box[2])
+
+    @staticmethod
+    def without_shaded_rows(solid: np.ndarray, box: Box) -> Box:
+        """The box around the lines of the area no wider than most: shaded rows merged with a column widen the lines
+        they cross, and the lines between them show the column, straight or skewed. Unless those lines start or end
+        off a straight edge, as in a block of halftone shading, which is no column."""
+        x, y, bw, bh = box
+        region = solid[y : y + bh, x : x + bw] > 0
+        filled = region.any(axis=1)
+        if filled.sum() < 3:
+            return box
+        firsts = region.argmax(axis=1)[filled]
+        lasts = bw - 1 - region[:, ::-1].argmax(axis=1)[filled]
+        widths = lasts - firsts
+        narrow = widths <= 1.1 * np.percentile(widths, 25)
+        lines = np.flatnonzero(filled)[narrow]
+        if len(lines) < 3:
+            return box
+        edges = []
+        for found in (firsts[narrow], lasts[narrow]):
+            fitted = np.polyval(np.polyfit(lines, found, 1), lines)
+            if np.ptp(np.percentile(found - fitted, [10, 90])) > 0.15 * np.median(widths[narrow]):
+                return box
+            edges.append(fitted)
+        left, right = round(edges[0].min()), round(edges[1].max()) + 1
+        return (x + left, y, right - left, bh)
 
     @staticmethod
     def inner(gray: np.ndarray, band: Box) -> np.ndarray:
@@ -184,6 +283,7 @@ class GrayColumnDetector(VoteAreaDetector):
 
     VOTES_WIDTH = 2.2
     """The vote area is 2–4.5 times as wide as the number column, mostly about 2.2."""
+    MAX_VOTES_WIDTH = 4.5
 
     def __init__(self, level: int = 230):
         # Scans print the column anywhere from black to about 225. Where rows are shaded too, at about 220, only a
@@ -191,15 +291,27 @@ class GrayColumnDetector(VoteAreaDetector):
         self.level = level
 
     def mask(self, gray: np.ndarray) -> np.ndarray:
-        # Bridge the thin light row separators in the column.
+        # Bridge the thin light row separators in the column, and the white inside its numbers.
         mask = (cv2.medianBlur(gray, 5) < self.level).astype(np.uint8)
-        return cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel(1, 0.006 * gray.shape[0])) > 0
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel(1, 0.006 * gray.shape[0]))
+        # An odd width keeps the edges in place.
+        return cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel(0.003 * gray.shape[1] // 1 * 2 + 1, 1)) > 0
 
     def anchors(self, gray: np.ndarray) -> list[Box]:
         """The number columns, gray or black, with the names to their left, which rules out the label boxes of the
-        counts."""
+        counts. The two tallest, as a patch of shading in a vote area can pass for a short one; a band within the vote
+        area of a taller one is none."""
         w = gray.shape[1]
-        return [band for band in self.solid_bands(gray) if band[0] >= 0.25 * w and self.stands_free(gray, band)][:2]
+        bands = [band for band in self.solid_bands(gray) if band[0] >= 0.25 * w and self.stands_free(gray, band)]
+        columns: list[Box] = []
+        for band in sorted(bands, key=lambda band: -band[3]):
+            if len(columns) < 2 and not any(self.in_vote_area(band, column) for column in columns):
+                columns.append(band)
+        return sorted(columns)
+
+    def in_vote_area(self, band: Box, column: Box) -> bool:
+        """Whether the band starts within the furthest a vote area can reach right of the column."""
+        return column[0] <= band[0] < column[0] + column[2] * (1 + self.MAX_VOTES_WIDTH)
 
     @staticmethod
     def stands_free(gray: np.ndarray, band: Box) -> bool:
@@ -225,7 +337,7 @@ class GrayColumnDetector(VoteAreaDetector):
             # An estimated left border cut off at the edge of the search gives no name column to go by.
             clipped = not found_left and left == search_from
             # From just under 2 to 4.5 column widths, off the page margin, where a scan can have a dark edge.
-            x0, x1 = votes_left + int(1.8 * bw), min(votes_left + int(4.5 * bw), int(0.97 * w))
+            x0, x1 = votes_left + int(1.8 * bw), min(votes_left + int(self.MAX_VOTES_WIDTH * bw), int(0.97 * w))
             # Stop before the next table's left border, which can be darker than this one's right border.
             cap = x1
             if next_band:
@@ -242,7 +354,9 @@ class GrayColumnDetector(VoteAreaDetector):
                 elif not clipped:
                     # Tables without a gap share a layout, so the next name column is as wide as this one.
                     cap = nx - (x - left) - bw // 4
-            right = self.right_border(gray, y0=top, y1=bottom, x0=x0, cap=min(cap, x1), x1=x1, box=bw // 3)
+            right = self.right_border(
+                gray, y0=top, y1=bottom, x0=x0, cap=min(cap, x1), x1=x1, box=bw // 3, start=votes_left
+            )
             estimated = right is None
             if estimated:
                 right = votes_left + int(self.VOTES_WIDTH * bw)
@@ -262,22 +376,48 @@ class GrayColumnDetector(VoteAreaDetector):
 
     @staticmethod
     def right_border(
-        gray: np.ndarray, y0: int, y1: int, x0: int, cap: int, x1: int, box: int, max_median=225
+        gray: np.ndarray,
+        y0: int,
+        y1: int,
+        x0: int,
+        cap: int,
+        x1: int,
+        box: int,
+        max_median=225,
+        start: int | None = None,
     ) -> int | None:
-        """The x in [x0, x1) with the darkest median over [y0, y1), if dark enough, preferring one before the cap.
+        """The x in [x0, x1) of the darkest line over [y0, y1), if dark enough, preferring one before the cap.
 
         Borders are thin gray lines, darker than dotted ones, that stand out in the median, not after binarisation:
-        their column medians measure 200–215, against 238 where the window holds only paper. A cap at or before x0 is
-        ignored. A darker line within `box` after the pick before the cap is the border, and the pick a box line."""
+        their column medians measure 200–215, against 238 where the window holds only paper; a shaded strip is no line.
+        A shaded strip up to the cap ends at the border. A cap at or before x0 is ignored. A darker line within `box`
+        after the pick before the cap is the border, and the pick a box line. Ruled digit boxes from `start` on have
+        lines as dark as the border: the border is the line after the fourth box, also past the cap."""
         x0, x1 = max(0, x0), min(gray.shape[1], x1)
         if x1 <= x0:
             return None
-        profile = np.median(gray[y0:y1, x0:x1], axis=0)
-        darkest = int(np.argmin(profile))
-        best = int(np.argmin(profile[: cap - x0])) if cap > x0 else darkest
-        if 0 < darkest - best < box:
+        start = x0 if start is None else max(0, min(start, x0))
+        profile = np.median(gray[y0:y1, start:x1], axis=0)
+        offset = x0 - start
+        darkest = offset + int(np.argmin(profile[offset:]))
+        end = cap - start if cap > x0 else len(profile)
+        lines = offset + np.flatnonzero(line_dips(profile, max(1, box // 2))[offset:] >= MIN_LINE_DIP)
+        before = lines[lines < end]
+        if len(before):
+            best = int(before[np.argmin(profile[before])])
+        else:
+            best = offset + int(np.argmin(profile[offset:end]))
+            # A shaded strip up to the cap ends at the border just past it, as the cap is estimated.
+            if profile[best] <= max_median and len(lines) and lines[0] < end + box:
+                best = int(lines[0])
+        # Ruled lines of one table differ in darkness, but all stand out from the paper.
+        ruled = last_digit_box_line(profile, min((profile[best] + np.median(profile)) / 2, max_median))
+        if ruled is not None and ruled[0] >= offset:
+            a, b = ruled
+            best = a + int(np.argmin(profile[a:b]))
+        elif 0 < darkest - best < box:
             best = darkest
-        return x0 + best if profile[best] <= max_median else None
+        return x0 + best - offset if profile[best] <= max_median else None
 
     @staticmethod
     def last_solid_vertical_line(binary: np.ndarray, y0: int, y1: int, x0: int, x1: int, min_fill=0.85) -> int | None:
@@ -292,28 +432,42 @@ class GrayColumnDetector(VoteAreaDetector):
 
     def rows_from_numbers(self, gray: np.ndarray, band: Box) -> list[int] | None:
         """Row boundaries halfway between the candidate numbers printed in the column, which works with or without
-        row lines. The numbers are evenly spaced; None when they are not at any contrast, such as with handwriting in
-        the band."""
-        # Blurring takes out the speckle of a halftone column.
-        inner = cv2.medianBlur(self.inner(gray, band), 3).astype(int)
-        deviation = np.abs(inner - np.median(inner, axis=1, keepdims=True))
+        row lines, and with a row made taller by a name on two lines. The numbers are evenly spaced, but for numbers
+        too faint to find; None when they are not at any contrast, such as with handwriting in the band."""
+        x, y, bw, bh = band
+        # A light column can fade out at the top of its first row, leaving that number above the band.
+        above = min(y, round(MAX_ROW * gray.shape[0]))
         min_height = max(3, int(0.004 * gray.shape[0]))
         best: list[float] = []
         for contrast in self.NUMBER_CONTRASTS:
-            ink = (deviation > contrast).sum(axis=1) > 1
-            numbers = [(a, b) for a, b in runs(ink) if b - a >= min_height]
-            centres = [band[1] + (a + b) / 2 for a, b in numbers]
+            numbers = self.number_runs(gray, (x, y - above, bw, bh + above), contrast, min_height)
+            inside = [(a, b) for a, b in numbers if (a + b) / 2 >= y]
+            centres = with_missed_numbers([(a + b) / 2 for a, b in inside])
             gaps = np.diff(centres)
-            # A run taller than a row is halftone speckle merging numbers, not a number or a shaded row with its number.
+            # A run taller than a row is halftone speckle merging numbers, not a number or a shaded row with its number;
+            # numbers further apart than the tallest row are speckle too.
             if (
                 len(centres) > len(best)
-                and (not len(gaps) or gaps.max() <= 1.5 * gaps.min())
-                and max(b - a for a, b in numbers) <= 1.2 * (gaps.mean() if len(gaps) else band[3])
+                and (not len(gaps) or gaps.max() <= min(1.5 * gaps.min(), MAX_ROW * gray.shape[0]))
+                and max(b - a for a, b in inside) <= 1.2 * (gaps.mean() if len(gaps) else bh)
             ):
                 best = centres
+                if len(gaps):
+                    gap = float(np.median(gaps))
+                    first = [c for a, b in numbers if abs((c := (a + b) / 2) - (centres[0] - gap)) <= 0.15 * gap]
+                    best = [*first[-1:], *centres]
         if not best:
             return None
-        return [band[1]] + [round((a + b) / 2) for a, b in pairwise(best)] + [band[1] + band[3]]
+        top = round(best[0] - (best[1] - best[0]) / 2) if best[0] < y else y
+        return [top] + [round((a + b) / 2) for a, b in pairwise(best)] + [y + bh]
+
+    def number_runs(self, gray: np.ndarray, band: Box, contrast: int, min_height: int) -> list[tuple[int, int]]:
+        """The rows, in page coordinates, where something in the column differs from it by `contrast`."""
+        # Blurring takes out the speckle of a halftone column.
+        inner = cv2.medianBlur(self.inner(gray, band), 3).astype(int)
+        deviation = np.abs(inner - np.median(inner, axis=1, keepdims=True))
+        ink = (deviation > contrast).sum(axis=1) > 1
+        return [(band[1] + a, band[1] + b) for a, b in runs(ink) if b - a >= min_height]
 
     @staticmethod
     def rows_from_lines(gray: np.ndarray, top: int, bottom: int, x0: int, x1: int) -> list[int]:
@@ -335,18 +489,31 @@ class GrayColumnDetector(VoteAreaDetector):
             inner = top + (height / n) * np.arange(1, n)
             return float((np.abs(inner[:, None] - lines[None, :]).min(axis=1) < tolerance).mean())
 
-        # A divisor of the row count matches everywhere too, a multiple only half: take the largest n that matches.
-        ratios = {n: match_ratio(n) for n in range(2, max(2, int(height / (0.012 * gray.shape[0]))) + 1)}
-        best = max(ratios.values())
+        ratios = {n: match_ratio(n) for n in range(2, max(2, int(height / (MIN_ROW * gray.shape[0]))) + 1)}
         # Lines that no split mostly matches are not row separators.
-        if best < 0.5:
+        if max(ratios.values()) < 0.5:
             return [top, bottom]
+        # A divisor of the row count matches everywhere too, a multiple only half: take the largest n that matches,
+        # of those whose rows are no taller than MAX_ROW. Rows half as high match lines written across a row.
+        fewest = math.ceil(height / (MAX_ROW * gray.shape[0]))
+        ratios = {n: ratio for n, ratio in ratios.items() if n >= fewest} or ratios
+        best = max(ratios.values())
         n = max(k for k, ratio in ratios.items() if ratio >= min(0.9, best - 0.05))
         pitch = height / n
+        # Where most lines are a row apart, the rows have that height, or a whole fraction of it when lines are missed;
+        # otherwise they would drift off the lines.
+        gaps = np.diff(lines)
+        support = [int((np.abs(gaps - gap) <= 0.05 * gap).sum()) for gap in gaps]
+        if len(gaps) >= 3 and max(support) >= len(gaps) / 3:
+            common = gaps[int(np.argmax(support))] / pitch
+            if abs(common - round(common)) > 0.1 or round(common) == 0:
+                return [top, bottom]
 
+        # Each a pitch below the one before, so rows of another height near the top don't shift those below off their
+        # lines.
         rows = [top]
-        for i in range(1, n):
-            y = round(top + i * pitch)
+        for _ in range(1, n):
+            y = round(rows[-1] + pitch)
             near = int(lines[np.abs(lines - y).argmin()])
             rows.append(near if abs(near - y) < 0.25 * pitch else y)
         return rows + [bottom]
@@ -357,11 +524,8 @@ class BorderedTableDetector(VoteAreaDetector):
     the rows on the horizontal lines between them. Na 14-2 Bijlage 1 prints the original count before them, in a gray
     column or in boxes of its own; only the last boxes are handwritten."""
 
-    DIGIT_BOXES = 4
     DIGIT_WIDTH = (0.012, 0.06)
     """Digit boxes are 1.2–6% of the page wide."""
-    SIMILAR_WIDTH = 0.3
-    """Digit boxes are within 30% of each other's width."""
 
     def vertical_lines(self, gray: np.ndarray) -> list[Box]:
         """Vertical lines taller than one row, left to right. Widening them first keeps a thin line that leans a
@@ -386,8 +550,8 @@ class BorderedTableDetector(VoteAreaDetector):
 
     def anchors(self, gray: np.ndarray) -> list[Box]:
         """The digit boxes of each table: four boxes as wide as the last, between lines of about the same height,
-        found from the right. Shorter lines in between, of a subtotal row or handwriting, and those of boxes found
-        already are passed over; a column line of another width ends the boxes."""
+        found from the right. Lines in between, of a subtotal row or of handwriting along a box line, and those of
+        boxes found already are passed over."""
         w = gray.shape[1]
         low, high = self.DIGIT_WIDTH[0] * w, self.DIGIT_WIDTH[1] * w
 
@@ -397,27 +561,53 @@ class BorderedTableDetector(VoteAreaDetector):
             overlap = sum(max(0, min(a[1] + a[3], p[1] + p[3]) - max(a[1], p[1])) for p in pieces)
             return overlap >= 0.6 * max(a[3], b[3])
 
+        def off_line(k: int, x: float) -> float:
+            # Handwriting along a line widens it, as can the edge of a shaded column; x can be anywhere on it.
+            return max(lines[k][0] - x, 0, x - lines[k][0] - lines[k][2])
+
+        def box_run(i: int, j: int) -> list[int] | None:
+            # The lines of boxes as wide as from line j to line i, leftwards, measured from the lines' right edges or,
+            # where handwriting widens line j, their left.
+            for edge in (lambda k: lines[k][0] + lines[k][2], lambda k: lines[k][0]):
+                width = edge(i) - edge(j)
+                run, x = [i, j], edge(j)
+                while 0 < width and len(run) <= DIGIT_BOXES:
+                    x -= width
+                    near = [
+                        k
+                        for k in range(run[-1])
+                        if k not in used
+                        and off_line(k, x) <= MAX_BOX_LINE_SHIFT * width
+                        and same_height(lines[i], lines[k])
+                    ]
+                    if not near:
+                        break
+                    run.append(min(near, key=lambda k: off_line(k, x)))
+                    # Step on from the line found, as a scan spaces the boxes a little unevenly.
+                    x = min(max(x, lines[run[-1]][0]), lines[run[-1]][0] + lines[run[-1]][2])
+                if len(run) > DIGIT_BOXES:
+                    return run
+            return None
+
         lines = self.vertical_lines(gray)
         anchors, used = [], set()
         for i in reversed(range(len(lines))):
             if i in used:
                 continue
-            run = [i]
+            run = None
             for j in reversed(range(i)):
-                gap = lines[run[-1]][0] - lines[j][0]
+                gap = lines[i][0] - lines[j][0]
                 if gap > high:
                     break
-                last_gap = lines[run[0]][0] - lines[run[1]][0] if len(run) > 1 else gap
-                if gap >= low and j not in used and same_height(lines[i], lines[j]):
-                    if abs(gap - last_gap) > self.SIMILAR_WIDTH * last_gap:
-                        break
-                    run.append(j)
-                    if len(run) > self.DIGIT_BOXES:
-                        break
-            if len(run) > self.DIGIT_BOXES:
+                if gap >= low and j not in used and same_height(lines[i], lines[j]) and (run := box_run(i, j)):
+                    break
+            if run:
                 used.update(run)
                 boxes = [lines[k] for k in reversed(run)]
-                left, right = boxes[0][0], boxes[-1][0] + boxes[-1][2]
+                # The first line can take in the edge of a shaded column before it, as on Zandvoort's; the box starts
+                # where a line as wide as the others would.
+                first = boxes[0][0] + boxes[0][2] - int(np.median([box[2] for box in boxes]))
+                left, right = max(boxes[0][0], first), boxes[-1][0] + boxes[-1][2]
                 # A line can fade out before the end of the table.
                 top = min(box[1] for box in boxes)
                 bottom = max(box[1] + box[3] for box in boxes)
@@ -427,7 +617,7 @@ class BorderedTableDetector(VoteAreaDetector):
         def printed(a: Box, b: Box) -> bool:
             # Na 14-2 Bijlage 1 can print the original count in boxes right before the handwritten ones, which can be
             # wider.
-            box = max(a[2], b[2]) / self.DIGIT_BOXES
+            box = max(a[2], b[2]) / DIGIT_BOXES
             overlap_y = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
             return -box < b[0] - (a[0] + a[2]) < box and overlap_y > a[3] / 2
 
@@ -445,12 +635,12 @@ class BorderedTableDetector(VoteAreaDetector):
         last three and the gap before the next table. A box that is not paper is one of its own, such as a printed
         original count."""
         x, y, w, h = anchor
-        box = w / self.DIGIT_BOXES
+        box = w / DIGIT_BOXES
         for bx, by, bw, bh in bands:
             start = bx + bw
             gap = x - start
             if (
-                abs(gap - box) <= self.SIMILAR_WIDTH * box
+                abs(gap - box) <= SIMILAR_WIDTH * box
                 and min(y + h, by + bh) - max(y, by) > h / 2
                 and np.median(gray[y : y + h, start + 3 : x - 3]) >= PAPER_LEVEL
             ):
@@ -469,7 +659,7 @@ class BorderedTableDetector(VoteAreaDetector):
         different lines can give once moved."""
         kept: list[Box] = []
         for x, y, w, h in anchors:
-            box = w / self.DIGIT_BOXES
+            box = w / DIGIT_BOXES
             if not any(abs(x - kx) < box / 2 and abs(x + w - kx - kw) < box / 2 for kx, _, kw, _ in kept):
                 kept.append((x, y, w, h))
         return kept
@@ -659,14 +849,14 @@ class CountFieldDetector:
 
     @staticmethod
     def label_box_left(gray: np.ndarray, row: tuple[int, int], line: Line) -> int | None:
-        """The left edge of the label box before a description: of a black or gray box, or else mirrored around the
-        label in it. None when neither is found. The box is the run nearest the description."""
+        """The left edge of the label box before a description: of a black or gray box, or else of a white box around
+        the label in it. None when neither is found. The box is the run nearest the description."""
         w = gray.shape[1]
         top, bottom = row
         quarter = (bottom - top) // 4
         x0, x1 = max(0, line.description_left - round(0.1 * w)), line.description_left
 
-        def nearest(dark: np.ndarray) -> int | None:
+        def nearest(dark: np.ndarray) -> tuple[int, int] | None:
             # A wide white label ("I") can cut a box in two; a grid line or pen stroke next to it is too thin to join.
             merged: list[tuple[int, int]] = []
             for a, b in runs(dark):
@@ -676,20 +866,33 @@ class CountFieldDetector:
                     merged.append((a, b))
             for a, b in reversed(merged):
                 if x1 - (x0 + b) < 0.05 * w and 0.015 * w < b - a < 0.09 * w:
-                    return x0 + a
+                    return a, b
             return None
 
         # A black box first, as its white label cuts its height in two: the digit grid next to it is as dark as a
         # gray box.
         profile = np.median(cv2.blur(gray[top + quarter : bottom - quarter, x0:x1], (15, 15)), axis=0)
-        if (left := nearest(profile < BLACK)) is not None:
-            return left
-        # A gray box is dark over almost all of its height, unlike handwriting touching it.
+        if box := nearest(profile < BLACK):
+            return x0 + box[0]
+        # A gray box is dark over almost all of its height, unlike handwriting touching it. A white box is found by the
+        # label printed in it, about as wide.
         band = cv2.medianBlur(gray[top + quarter : bottom - quarter, x0:x1], 5)
-        if (left := nearest((band < np.median(gray) - 4).mean(axis=0) > 0.8)) is not None:
-            return left
+        paper = np.median(gray)
+        if box := nearest((band < paper - 4).mean(axis=0) > 0.8):
+            # An off-white digit box can run into it: the box starts at the first clearly gray column from which almost
+            # all of a box width or more is. Light speckled gray never is, and keeps its start.
+            a, b = box
+            gray_columns = (band < paper - MIN_GRAY_BOX_CONTRAST).mean(axis=0) > 0.8
+            starts = (x for x in range(a, b - round(0.015 * w)) if gray_columns[x] and gray_columns[x:b].mean() >= 0.9)
+            return x0 + next(starts, a)
         if line.label:
-            return min(2 * line.label[0] + line.label[1] - line.description_left, line.label[0])
+            # Mirrored around the label up to the description, the box is as wide as it can be: the description can be
+            # printed further on. Its left border is the line nearest the label from there.
+            label_left, label_width = line.label
+            widest = min(2 * label_left + label_width - line.description_left, label_left)
+            lines = (band < paper - MIN_GRAY_BOX_CONTRAST).mean(axis=0) > 0.8
+            borders = [x0 + a for a, b in runs(lines) if widest <= x0 + a and x0 + b <= label_left]
+            return borders[-1] if borders else widest
         return None
 
     @staticmethod

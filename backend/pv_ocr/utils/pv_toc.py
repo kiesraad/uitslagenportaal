@@ -234,7 +234,12 @@ def infer_run(run: list[TocEntry]) -> None:
     pending: list[TocEntry] = []
     for i, entry in enumerate(run):
         read = entry.list_number
-        later = [e.list_number for e in run[i + 1 :] if e.content == PageContent.CANDIDATE_VOTES and e.list_number]
+        # A later page with the same number misread its own, so the next list is the first other number.
+        later = [
+            e.list_number
+            for e in run[i + 1 :]
+            if e.content == PageContent.CANDIDATE_VOTES and e.list_number and e.list_number != read
+        ]
         following = later[0] if later else None
         if entry.content == PageContent.CANDIDATE_VOTES_CONTINUED:
             if current is not None:
