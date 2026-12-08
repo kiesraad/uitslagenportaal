@@ -733,9 +733,9 @@ def test_region_detail_orders_vote_counts_by_list_number_and_candidate_position(
     data = region_detail(region, "gsb")
 
     assert [
-               (count["party"]["list_number"], count["candidate"] and count["candidate"]["position"])
-               for count in data["vote_counts"]
-           ] == [(1, 1), (1, 2), (1, None), (2, None)]
+        (count["party"]["list_number"], count["candidate"] and count["candidate"]["position"])
+        for count in data["vote_counts"]
+    ] == [(1, 1), (1, 2), (1, None), (2, None)]
 
 
 @pytest.mark.django_db
