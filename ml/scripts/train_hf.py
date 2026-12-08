@@ -26,8 +26,8 @@ from scripts.tracking import set_experiment, set_tags, split_md5
 
 EXPERIMENT = "number-reader-training"
 MAX_NEW_TOKENS = 8  # as `TrOCRReader` generates
-# Outside the stage's out, which DVC deletes before a run, so an interrupted run resumes; git ignores it.
-CHECKPOINTS = Path("data/train-checkpoints")
+CHECKPOINT_ROOT = Path("data/train-checkpoints")
+"""Outside the stage's out, which DVC deletes before a run, so an interrupted run resumes; git ignores it."""
 
 logger = logging.getLogger(__name__)
 
@@ -90,12 +90,12 @@ def main():
     """Fine-tune a TrOCR checkpoint on the train split, keep the epoch that reads a sample of the validate split
     best, and log the run to MLflow."""
     params = api.params_show()
-    train = params["train"]
+    train = params["train_hf"]
     args = get_args()
     set_experiment(EXPERIMENT)
 
     split, crops, output = Path(args.split), Path(args.crops), Path(args.output)
-    checkpoints = CHECKPOINTS / train["name"]
+    checkpoints = CHECKPOINT_ROOT / train["name"]
     last_checkpoint = get_last_checkpoint(checkpoints) if checkpoints.is_dir() else None
     if last_checkpoint:
         logger.info("Resuming from %s", last_checkpoint)

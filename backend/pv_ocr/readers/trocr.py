@@ -1,13 +1,10 @@
 """Microsoft's TrOCR, a transformer that reads a line of handwriting; needs the backend's `ml` dependency group."""
 
-import json
-from pathlib import Path
-
 import torch
 from PIL import Image
 from transformers import TrOCRProcessor, VisionEncoderDecoderModel
 
-from pv_ocr.readers import NumberReader, Reading, digit_suppress_tokens, to_digits
+from pv_ocr.readers import NumberReader, Reading, digit_suppress_tokens, resolve_temperature, to_digits
 
 
 class TrOCRReader(NumberReader):
@@ -26,12 +23,7 @@ class TrOCRReader(NumberReader):
         self.processor = TrOCRProcessor.from_pretrained(checkpoint, revision=revision)
         self.model = VisionEncoderDecoderModel.from_pretrained(checkpoint, revision=revision).to(self.device).eval()
         self.suppress_tokens = digit_suppress_tokens(self.processor.tokenizer) if digits_only else None
-        if temperature is None:
-            calibration = Path(checkpoint) / "temperature.json"
-            temperature = json.loads(calibration.read_text())["temperature"] if calibration.exists() else 1.0
-        if temperature <= 0:
-            raise ValueError(f"temperature must be positive, not {temperature}")
-        self.temperature = temperature
+        self.temperature = resolve_temperature(checkpoint, temperature)
         self.batch_size = batch_size
 
     def read(self, images: list[Image.Image]) -> list[Reading]:

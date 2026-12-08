@@ -10,7 +10,7 @@ split:
   blank: 0.05
   random-seed: 0
 # Fine-tuning a TrOCR checkpoint on the `text` of the train split, picking the epoch by a sample of the validate split.
-train:
+train_hf:
   name: trocr-base-finetuned  # the `checkpoint` of the readers in `evaluate.trained` must match it
   checkpoint: microsoft/trocr-base-handwritten
   revision: eaacaf452b06415df8f10bb6fad3a4c11e609406
@@ -24,6 +24,37 @@ train:
   random-seed: 0
   # Validation crops sampled to pick the best epoch, as generating for every one takes long; null for all.
   validate-crops: 10000
+# Training a CRNN from scratch on the `text` of the train split, picking the epoch by the whole validate split. Each
+# variant gets `defaults` for what it does not set itself.
+train_crnn:
+  defaults:
+    # The scores level off after about 10 epochs; 20 lets the learning rate anneal after that.
+    epochs: 20
+    # Epochs without a better validation exact match before training stops; as many as `epochs`, so the schedule
+    # runs to its end.
+    patience: 20
+    learning-rate: 1.0e-3
+    weight-decay: 0.05
+    warmup-ratio: 0.05
+    batch-size: 256
+    gradient-clip: 5.0
+    ema-decay: 0.999
+    # How much more often a crop with 3 or 4 digits is drawn than a shorter one.
+    long-weight: 2.0
+    random-seed: 0
+  # Each has a `train_crnn_<variant>` stage, writing `data/models/crnn-<variant>`; `height-pooling` is `attention` or
+  # `flatten`.
+  variants:
+    crnn-attention:
+      height-pooling: attention
+    crnn-flatten:
+      height-pooling: flatten
+# The validate crops the attention maps of `crnn-attention` are drawn from, and how many of the correct and of the
+# misread ones are rendered.
+attention_maps:
+  pool: 2000
+  crops: 24
+  random-seed: 0
 evaluate:
   # Pages of the test split sampled, spread evenly over the models; null for all.
   pages: 300
@@ -52,8 +83,18 @@ evaluate:
       checkpoint: microsoft/trocr-base-handwritten
       revision: eaacaf452b06415df8f10bb6fad3a4c11e609406
       pages: null
-  # Readers of a model of the `train` stage, which their evaluation depends on.
+  # Readers of a model of a `train_crnn_<variant>` stage, which their evaluation depends on.
   trained:
+    crnn-attention:
+      reader: crnn
+      checkpoint: data/models/crnn-attention
+    crnn-attention-full:
+      reader: crnn
+      checkpoint: data/models/crnn-attention
+      pages: null
+  # As `trained`, for models no longer worked on, kept for reference in the frozen `evaluate_trained_retired`; move one
+  # to `trained` to evaluate it again.
+  retired:
     trocr-base-finetuned:
       reader: trocr
       checkpoint: data/models/trocr-base-finetuned
@@ -62,4 +103,11 @@ evaluate:
       reader: trocr
       checkpoint: data/models/trocr-base-finetuned
       digits_only: true
+      pages: null
+    crnn-flatten:
+      reader: crnn
+      checkpoint: data/models/crnn-flatten
+    crnn-flatten-full:
+      reader: crnn
+      checkpoint: data/models/crnn-flatten
       pages: null

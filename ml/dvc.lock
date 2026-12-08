@@ -138,18 +138,18 @@ stages:
       hash: md5
       md5: b25881a4a05c94652a558c08592e4564
       size: 581932
-  evaluate@trocr-base:
+  evaluate_readers@trocr-base:
     cmd: python -m scripts.evaluate data/split/test.csv data/crops 
       data/evaluation/trocr-base --reader trocr-base
     deps:
     - path: ../backend/pv_ocr/readers/__init__.py
       hash: md5
-      md5: 7f3e3502280befca1ff14a2b8e8cc124
-      size: 1589
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
     - path: ../backend/pv_ocr/readers/trocr.py
       hash: md5
-      md5: 8a177c65adca308b3bec33ed2bfda9e2
-      size: 3193
+      md5: a4ecdac4ef9a5b147d32aa6d5d098158
+      size: 2893
     - path: ../backend/pv_ocr/utils/ocr.py
       hash: md5
       md5: 7404c4ef81371bd4fd516fd17d3559c2
@@ -165,12 +165,12 @@ stages:
       size: 5677439
     - path: scripts/evaluate.py
       hash: md5
-      md5: 3d784ed5a5bae59028301eaada98acae
-      size: 12015
+      md5: b9a4c8986efddcb3bc0d6e54794051a5
+      size: 12008
     - path: scripts/tracking.py
       hash: md5
-      md5: 100f04c8ac08d06202a6c81638d89f00
-      size: 1326
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
     params:
       params.yaml:
         evaluate.macro-min-crops: 200
@@ -201,18 +201,18 @@ stages:
       hash: md5
       md5: 76c068578d135c4759fdb336c6834050
       size: 1232
-  evaluate@trocr-small:
+  evaluate_readers@trocr-small:
     cmd: python -m scripts.evaluate data/split/test.csv data/crops 
       data/evaluation/trocr-small --reader trocr-small
     deps:
     - path: ../backend/pv_ocr/readers/__init__.py
       hash: md5
-      md5: 7f3e3502280befca1ff14a2b8e8cc124
-      size: 1589
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
     - path: ../backend/pv_ocr/readers/trocr.py
       hash: md5
-      md5: 8a177c65adca308b3bec33ed2bfda9e2
-      size: 3193
+      md5: a4ecdac4ef9a5b147d32aa6d5d098158
+      size: 2893
     - path: ../backend/pv_ocr/utils/ocr.py
       hash: md5
       md5: 7404c4ef81371bd4fd516fd17d3559c2
@@ -228,12 +228,12 @@ stages:
       size: 5677439
     - path: scripts/evaluate.py
       hash: md5
-      md5: 3d784ed5a5bae59028301eaada98acae
-      size: 12015
+      md5: b9a4c8986efddcb3bc0d6e54794051a5
+      size: 12008
     - path: scripts/tracking.py
       hash: md5
-      md5: 100f04c8ac08d06202a6c81638d89f00
-      size: 1326
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
     params:
       params.yaml:
         evaluate.macro-min-crops: 200
@@ -264,14 +264,14 @@ stages:
       hash: md5
       md5: 0ddb5faed65b53e9979555ed084cdd9b
       size: 1313
-  train:
-    cmd: python -m scripts.train data/split data/crops 
+  train_hf:
+    cmd: python -m scripts.train_hf data/split data/crops 
       data/models/trocr-base-finetuned
     deps:
     - path: ../backend/pv_ocr/readers/__init__.py
       hash: md5
-      md5: 7f3e3502280befca1ff14a2b8e8cc124
-      size: 1589
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
     - path: ../backend/pv_ocr/utils/ocr.py
       hash: md5
       md5: 7404c4ef81371bd4fd516fd17d3559c2
@@ -288,15 +288,15 @@ stages:
       nfiles: 3
     - path: scripts/tracking.py
       hash: md5
-      md5: 100f04c8ac08d06202a6c81638d89f00
-      size: 1326
-    - path: scripts/train.py
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
+    - path: scripts/train_hf.py
       hash: md5
-      md5: e011611262f8de1466a6f77cca39ac27
-      size: 8283
+      md5: aa415d49eb3b41065f169523ebb5c482
+      size: 8298
     params:
       params.yaml:
-        train:
+        train_hf:
           name: trocr-base-finetuned
           checkpoint: microsoft/trocr-base-handwritten
           revision: eaacaf452b06415df8f10bb6fad3a4c11e609406
@@ -314,18 +314,18 @@ stages:
       md5: 59895a7c10f973b043bff90042d24f03.dir
       size: 1339309857
       nfiles: 7
-  evaluate_trained@trocr-base-finetuned:
+  evaluate_trained_retired@trocr-base-finetuned:
     cmd: python -m scripts.evaluate data/split/test.csv data/crops 
       data/evaluation/trocr-base-finetuned --reader trocr-base-finetuned
     deps:
     - path: ../backend/pv_ocr/readers/__init__.py
       hash: md5
-      md5: 7f3e3502280befca1ff14a2b8e8cc124
-      size: 1589
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
     - path: ../backend/pv_ocr/readers/trocr.py
       hash: md5
-      md5: 8a177c65adca308b3bec33ed2bfda9e2
-      size: 3193
+      md5: a4ecdac4ef9a5b147d32aa6d5d098158
+      size: 2893
     - path: ../backend/pv_ocr/utils/ocr.py
       hash: md5
       md5: 7404c4ef81371bd4fd516fd17d3559c2
@@ -346,18 +346,18 @@ stages:
       size: 5677439
     - path: scripts/evaluate.py
       hash: md5
-      md5: 3d784ed5a5bae59028301eaada98acae
-      size: 12015
+      md5: b9a4c8986efddcb3bc0d6e54794051a5
+      size: 12008
     - path: scripts/tracking.py
       hash: md5
-      md5: 100f04c8ac08d06202a6c81638d89f00
-      size: 1326
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
     params:
       params.yaml:
         evaluate.macro-min-crops: 200
         evaluate.pages: 300
         evaluate.random-seed: 0
-        evaluate.trained.trocr-base-finetuned:
+        evaluate.retired.trocr-base-finetuned:
           reader: trocr
           checkpoint: data/models/trocr-base-finetuned
           digits_only: true
@@ -382,19 +382,19 @@ stages:
       hash: md5
       md5: 94b8ce0cf82f6dfe861f23232ad00d0f
       size: 1163
-  evaluate_trained@trocr-base-finetuned-full:
+  evaluate_trained_retired@trocr-base-finetuned-full:
     cmd: python -m scripts.evaluate data/split/test.csv data/crops 
       data/evaluation/trocr-base-finetuned-full --reader 
       trocr-base-finetuned-full
     deps:
     - path: ../backend/pv_ocr/readers/__init__.py
       hash: md5
-      md5: 7f3e3502280befca1ff14a2b8e8cc124
-      size: 1589
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
     - path: ../backend/pv_ocr/readers/trocr.py
       hash: md5
-      md5: 8a177c65adca308b3bec33ed2bfda9e2
-      size: 3193
+      md5: a4ecdac4ef9a5b147d32aa6d5d098158
+      size: 2893
     - path: ../backend/pv_ocr/utils/ocr.py
       hash: md5
       md5: 7404c4ef81371bd4fd516fd17d3559c2
@@ -415,18 +415,18 @@ stages:
       size: 5677439
     - path: scripts/evaluate.py
       hash: md5
-      md5: 3d784ed5a5bae59028301eaada98acae
-      size: 12015
+      md5: b9a4c8986efddcb3bc0d6e54794051a5
+      size: 12008
     - path: scripts/tracking.py
       hash: md5
-      md5: 100f04c8ac08d06202a6c81638d89f00
-      size: 1326
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
     params:
       params.yaml:
         evaluate.macro-min-crops: 200
         evaluate.pages: 300
         evaluate.random-seed: 0
-        evaluate.trained.trocr-base-finetuned-full:
+        evaluate.retired.trocr-base-finetuned-full:
           reader: trocr
           checkpoint: data/models/trocr-base-finetuned
           digits_only: true
@@ -452,18 +452,18 @@ stages:
       hash: md5
       md5: db520efb170ba797e9615824c266d604
       size: 1312
-  evaluate@trocr-base-digits:
+  evaluate_readers@trocr-base-digits:
     cmd: python -m scripts.evaluate data/split/test.csv data/crops 
       data/evaluation/trocr-base-digits --reader trocr-base-digits
     deps:
     - path: ../backend/pv_ocr/readers/__init__.py
       hash: md5
-      md5: 7f3e3502280befca1ff14a2b8e8cc124
-      size: 1589
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
     - path: ../backend/pv_ocr/readers/trocr.py
       hash: md5
-      md5: 8a177c65adca308b3bec33ed2bfda9e2
-      size: 3193
+      md5: a4ecdac4ef9a5b147d32aa6d5d098158
+      size: 2893
     - path: ../backend/pv_ocr/utils/ocr.py
       hash: md5
       md5: 7404c4ef81371bd4fd516fd17d3559c2
@@ -479,12 +479,12 @@ stages:
       size: 5677439
     - path: scripts/evaluate.py
       hash: md5
-      md5: 3d784ed5a5bae59028301eaada98acae
-      size: 12015
+      md5: b9a4c8986efddcb3bc0d6e54794051a5
+      size: 12008
     - path: scripts/tracking.py
       hash: md5
-      md5: 100f04c8ac08d06202a6c81638d89f00
-      size: 1326
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
     params:
       params.yaml:
         evaluate.macro-min-crops: 200
@@ -516,18 +516,18 @@ stages:
       hash: md5
       md5: 72834c50d7b941e6b3b6f8c8400ced42
       size: 1143
-  evaluate@trocr-base-full:
+  evaluate_readers@trocr-base-full:
     cmd: python -m scripts.evaluate data/split/test.csv data/crops 
       data/evaluation/trocr-base-full --reader trocr-base-full
     deps:
     - path: ../backend/pv_ocr/readers/__init__.py
       hash: md5
-      md5: 7f3e3502280befca1ff14a2b8e8cc124
-      size: 1589
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
     - path: ../backend/pv_ocr/readers/trocr.py
       hash: md5
-      md5: 8a177c65adca308b3bec33ed2bfda9e2
-      size: 3193
+      md5: a4ecdac4ef9a5b147d32aa6d5d098158
+      size: 2893
     - path: ../backend/pv_ocr/utils/ocr.py
       hash: md5
       md5: 7404c4ef81371bd4fd516fd17d3559c2
@@ -543,12 +543,12 @@ stages:
       size: 5677439
     - path: scripts/evaluate.py
       hash: md5
-      md5: 3d784ed5a5bae59028301eaada98acae
-      size: 12015
+      md5: b9a4c8986efddcb3bc0d6e54794051a5
+      size: 12008
     - path: scripts/tracking.py
       hash: md5
-      md5: 100f04c8ac08d06202a6c81638d89f00
-      size: 1326
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
     params:
       params.yaml:
         evaluate.macro-min-crops: 200
@@ -580,3 +580,440 @@ stages:
       hash: md5
       md5: 1cd2d89cef54b54a0e9cf10deccde0ba
       size: 1387
+  train_crnn_attention:
+    cmd: python -m scripts.train_crnn data/split data/crops 
+      data/models/crnn-attention --variant crnn-attention
+    deps:
+    - path: ../backend/pv_ocr/readers/__init__.py
+      hash: md5
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
+    - path: ../backend/pv_ocr/readers/crnn.py
+      hash: md5
+      md5: 29aa209a4e8952738450d73655c0850a
+      size: 11722
+    - path: data/crops
+      hash: md5
+      md5: 2069afe3da720ce0cf01c3f60e4dbf01.dir
+      size: 2442968776
+      nfiles: 282922
+    - path: data/split
+      hash: md5
+      md5: 4cdc4e99fadfe3e8aa0bd0fef77a6a0b.dir
+      size: 44245502
+      nfiles: 3
+    - path: scripts/augment.py
+      hash: md5
+      md5: 56676d0186ca1f31d49782a960353f80
+      size: 5888
+    - path: scripts/ocr_models.py
+      hash: md5
+      md5: be8398a71b27a57d238fd2ad7bb05419
+      size: 111
+    - path: scripts/tracking.py
+      hash: md5
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
+    - path: scripts/train_crnn.py
+      hash: md5
+      md5: 640d8cbeaee6b3b186f369c8021757ad
+      size: 17312
+    params:
+      params.yaml:
+        evaluate.macro-min-crops: 200
+        train_crnn.defaults:
+          epochs: 20
+          patience: 20
+          learning-rate: 0.001
+          weight-decay: 0.05
+          warmup-ratio: 0.05
+          batch-size: 256
+          gradient-clip: 5.0
+          ema-decay: 0.999
+          long-weight: 2.0
+          random-seed: 0
+        train_crnn.variants.crnn-attention:
+          height-pooling: attention
+    outs:
+    - path: data/models/crnn-attention
+      hash: md5
+      md5: 1a22e55eb398b8ce9ef9d6e64080ebbb.dir
+      size: 16176248
+      nfiles: 4
+  train_crnn_flatten:
+    cmd: python -m scripts.train_crnn data/split data/crops 
+      data/models/crnn-flatten --variant crnn-flatten
+    deps:
+    - path: ../backend/pv_ocr/readers/__init__.py
+      hash: md5
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
+    - path: ../backend/pv_ocr/readers/crnn.py
+      hash: md5
+      md5: 29aa209a4e8952738450d73655c0850a
+      size: 11722
+    - path: data/crops
+      hash: md5
+      md5: 2069afe3da720ce0cf01c3f60e4dbf01.dir
+      size: 2442968776
+      nfiles: 282922
+    - path: data/split
+      hash: md5
+      md5: 4cdc4e99fadfe3e8aa0bd0fef77a6a0b.dir
+      size: 44245502
+      nfiles: 3
+    - path: scripts/augment.py
+      hash: md5
+      md5: 56676d0186ca1f31d49782a960353f80
+      size: 5888
+    - path: scripts/ocr_models.py
+      hash: md5
+      md5: be8398a71b27a57d238fd2ad7bb05419
+      size: 111
+    - path: scripts/tracking.py
+      hash: md5
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
+    - path: scripts/train_crnn.py
+      hash: md5
+      md5: 640d8cbeaee6b3b186f369c8021757ad
+      size: 17312
+    params:
+      params.yaml:
+        evaluate.macro-min-crops: 200
+        train_crnn.defaults:
+          epochs: 20
+          patience: 20
+          learning-rate: 0.001
+          weight-decay: 0.05
+          warmup-ratio: 0.05
+          batch-size: 256
+          gradient-clip: 5.0
+          ema-decay: 0.999
+          long-weight: 2.0
+          random-seed: 0
+        train_crnn.variants.crnn-flatten:
+          height-pooling: flatten
+    outs:
+    - path: data/models/crnn-flatten
+      hash: md5
+      md5: fc6992ace6ec2f7404f6df40a757edd6.dir
+      size: 17224834
+      nfiles: 4
+  attention_maps:
+    cmd: python -m scripts.attention_maps data/models/crnn-attention 
+      data/split/validate.csv data/crops 
+      data/evaluation/crnn-attention/attention
+    deps:
+    - path: ../backend/pv_ocr/readers/__init__.py
+      hash: md5
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
+    - path: ../backend/pv_ocr/readers/crnn.py
+      hash: md5
+      md5: 29aa209a4e8952738450d73655c0850a
+      size: 11722
+    - path: data/crops
+      hash: md5
+      md5: 2069afe3da720ce0cf01c3f60e4dbf01.dir
+      size: 2442968776
+      nfiles: 282922
+    - path: data/models/crnn-attention
+      hash: md5
+      md5: 1a22e55eb398b8ce9ef9d6e64080ebbb.dir
+      size: 16176248
+      nfiles: 4
+    - path: data/split/validate.csv
+      hash: md5
+      md5: b23f168a796f09c878091e15bfe43d6f
+      size: 7346240
+    - path: scripts/attention_maps.py
+      hash: md5
+      md5: 1d1abc4bfd70045e0d55fbb86e5f66f6
+      size: 4353
+    - path: scripts/tracking.py
+      hash: md5
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
+    params:
+      params.yaml:
+        attention_maps:
+          pool: 2000
+          crops: 24
+          random-seed: 0
+    outs:
+    - path: data/evaluation/crnn-attention/attention
+      hash: md5
+      md5: a14619bdd975c085e4a88c3f57ca4ca3.dir
+      size: 743880
+      nfiles: 2
+  evaluate_trained@crnn-attention:
+    cmd: python -m scripts.evaluate data/split/test.csv data/crops 
+      data/evaluation/crnn-attention --reader crnn-attention
+    deps:
+    - path: ../backend/pv_ocr/readers/__init__.py
+      hash: md5
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
+    - path: ../backend/pv_ocr/readers/crnn.py
+      hash: md5
+      md5: 29aa209a4e8952738450d73655c0850a
+      size: 11722
+    - path: ../backend/pv_ocr/utils/ocr.py
+      hash: md5
+      md5: 7404c4ef81371bd4fd516fd17d3559c2
+      size: 2927
+    - path: data/crops
+      hash: md5
+      md5: 2069afe3da720ce0cf01c3f60e4dbf01.dir
+      size: 2442968776
+      nfiles: 282922
+    - path: data/models/crnn-attention
+      hash: md5
+      md5: 1a22e55eb398b8ce9ef9d6e64080ebbb.dir
+      size: 16176248
+      nfiles: 4
+    - path: data/split/test.csv
+      hash: md5
+      md5: 095d3c40006b9940486514b5c4f1abea
+      size: 5677439
+    - path: scripts/evaluate.py
+      hash: md5
+      md5: b9a4c8986efddcb3bc0d6e54794051a5
+      size: 12008
+    - path: scripts/tracking.py
+      hash: md5
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
+    params:
+      params.yaml:
+        evaluate.macro-min-crops: 200
+        evaluate.pages: 300
+        evaluate.random-seed: 0
+        evaluate.trained.crnn-attention:
+          reader: crnn
+          checkpoint: data/models/crnn-attention
+    outs:
+    - path: data/evaluation/crnn-attention/calibration.csv
+      hash: md5
+      md5: d973834862b2a7d2775564904b7e24f4
+      size: 1799
+    - path: data/evaluation/crnn-attention/confusion.csv
+      hash: md5
+      md5: 9730b6ba99aa0b2f7a7fdde083b9ddf4
+      size: 2234
+    - path: data/evaluation/crnn-attention/metrics.json
+      hash: md5
+      md5: 8797e005190aea91562e0970c9c00cb9
+      size: 2496
+    - path: data/evaluation/crnn-attention/misreads.csv
+      hash: md5
+      md5: dad139b5b59f62dd9feda40673173018
+      size: 5392
+    - path: data/evaluation/crnn-attention/per_group.csv
+      hash: md5
+      md5: dbecab8cbbe9024e17a244c61d4c1937
+      size: 1113
+  evaluate_trained_retired@crnn-flatten:
+    cmd: python -m scripts.evaluate data/split/test.csv data/crops 
+      data/evaluation/crnn-flatten --reader crnn-flatten
+    deps:
+    - path: ../backend/pv_ocr/readers/__init__.py
+      hash: md5
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
+    - path: ../backend/pv_ocr/readers/crnn.py
+      hash: md5
+      md5: 29aa209a4e8952738450d73655c0850a
+      size: 11722
+    - path: ../backend/pv_ocr/utils/ocr.py
+      hash: md5
+      md5: 7404c4ef81371bd4fd516fd17d3559c2
+      size: 2927
+    - path: data/crops
+      hash: md5
+      md5: 2069afe3da720ce0cf01c3f60e4dbf01.dir
+      size: 2442968776
+      nfiles: 282922
+    - path: data/models/crnn-flatten
+      hash: md5
+      md5: fc6992ace6ec2f7404f6df40a757edd6.dir
+      size: 17224834
+      nfiles: 4
+    - path: data/split/test.csv
+      hash: md5
+      md5: 095d3c40006b9940486514b5c4f1abea
+      size: 5677439
+    - path: scripts/evaluate.py
+      hash: md5
+      md5: b9a4c8986efddcb3bc0d6e54794051a5
+      size: 12008
+    - path: scripts/tracking.py
+      hash: md5
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
+    params:
+      params.yaml:
+        evaluate.macro-min-crops: 200
+        evaluate.pages: 300
+        evaluate.random-seed: 0
+        evaluate.retired.crnn-flatten:
+          reader: crnn
+          checkpoint: data/models/crnn-flatten
+    outs:
+    - path: data/evaluation/crnn-flatten/calibration.csv
+      hash: md5
+      md5: 194e5d5555158344a4995c86e148db55
+      size: 1989
+    - path: data/evaluation/crnn-flatten/confusion.csv
+      hash: md5
+      md5: 9afa43f95bfc0326c372ba87bbbb7246
+      size: 2234
+    - path: data/evaluation/crnn-flatten/metrics.json
+      hash: md5
+      md5: d6eb278245be648acd9d52f87fe716e7
+      size: 2468
+    - path: data/evaluation/crnn-flatten/misreads.csv
+      hash: md5
+      md5: 17739039f7da82fe8adaa5327f105f4c
+      size: 6422
+    - path: data/evaluation/crnn-flatten/per_group.csv
+      hash: md5
+      md5: e80a0e3558cba9671425569be0af044c
+      size: 1085
+  evaluate_trained@crnn-attention-full:
+    cmd: python -m scripts.evaluate data/split/test.csv data/crops 
+      data/evaluation/crnn-attention-full --reader crnn-attention-full
+    deps:
+    - path: ../backend/pv_ocr/readers/__init__.py
+      hash: md5
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
+    - path: ../backend/pv_ocr/readers/crnn.py
+      hash: md5
+      md5: 29aa209a4e8952738450d73655c0850a
+      size: 11722
+    - path: ../backend/pv_ocr/utils/ocr.py
+      hash: md5
+      md5: 7404c4ef81371bd4fd516fd17d3559c2
+      size: 2927
+    - path: data/crops
+      hash: md5
+      md5: 2069afe3da720ce0cf01c3f60e4dbf01.dir
+      size: 2442968776
+      nfiles: 282922
+    - path: data/models/crnn-attention
+      hash: md5
+      md5: 1a22e55eb398b8ce9ef9d6e64080ebbb.dir
+      size: 16176248
+      nfiles: 4
+    - path: data/split/test.csv
+      hash: md5
+      md5: 095d3c40006b9940486514b5c4f1abea
+      size: 5677439
+    - path: scripts/evaluate.py
+      hash: md5
+      md5: b9a4c8986efddcb3bc0d6e54794051a5
+      size: 12008
+    - path: scripts/tracking.py
+      hash: md5
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
+    params:
+      params.yaml:
+        evaluate.macro-min-crops: 200
+        evaluate.pages: 300
+        evaluate.random-seed: 0
+        evaluate.trained.crnn-attention-full:
+          reader: crnn
+          checkpoint: data/models/crnn-attention
+          pages:
+    outs:
+    - path: data/evaluation/crnn-attention-full/calibration.csv
+      hash: md5
+      md5: 2919561ab83ad41c81a34e2c8b6291c8
+      size: 2417
+    - path: data/evaluation/crnn-attention-full/confusion.csv
+      hash: md5
+      md5: 69068316a5403172c4d007e8ae91750d
+      size: 2288
+    - path: data/evaluation/crnn-attention-full/metrics.json
+      hash: md5
+      md5: 0a084c77fcf8b346e32835d41f65a78a
+      size: 2733
+    - path: data/evaluation/crnn-attention-full/misreads.csv
+      hash: md5
+      md5: 4eab760286dc229980538f6aa205f8b5
+      size: 25429
+    - path: data/evaluation/crnn-attention-full/per_group.csv
+      hash: md5
+      md5: fca3c9de2e92c60b5a759a8416ee51c6
+      size: 1325
+  evaluate_trained_retired@crnn-flatten-full:
+    cmd: python -m scripts.evaluate data/split/test.csv data/crops 
+      data/evaluation/crnn-flatten-full --reader crnn-flatten-full
+    deps:
+    - path: ../backend/pv_ocr/readers/__init__.py
+      hash: md5
+      md5: ce4a87070472c20dfb2f6166eb7cd695
+      size: 2172
+    - path: ../backend/pv_ocr/readers/crnn.py
+      hash: md5
+      md5: 29aa209a4e8952738450d73655c0850a
+      size: 11722
+    - path: ../backend/pv_ocr/utils/ocr.py
+      hash: md5
+      md5: 7404c4ef81371bd4fd516fd17d3559c2
+      size: 2927
+    - path: data/crops
+      hash: md5
+      md5: 2069afe3da720ce0cf01c3f60e4dbf01.dir
+      size: 2442968776
+      nfiles: 282922
+    - path: data/models/crnn-flatten
+      hash: md5
+      md5: fc6992ace6ec2f7404f6df40a757edd6.dir
+      size: 17224834
+      nfiles: 4
+    - path: data/split/test.csv
+      hash: md5
+      md5: 095d3c40006b9940486514b5c4f1abea
+      size: 5677439
+    - path: scripts/evaluate.py
+      hash: md5
+      md5: b9a4c8986efddcb3bc0d6e54794051a5
+      size: 12008
+    - path: scripts/tracking.py
+      hash: md5
+      md5: 5fc6870af1ec33237d88b4c290f08516
+      size: 1664
+    params:
+      params.yaml:
+        evaluate.macro-min-crops: 200
+        evaluate.pages: 300
+        evaluate.random-seed: 0
+        evaluate.retired.crnn-flatten-full:
+          reader: crnn
+          checkpoint: data/models/crnn-flatten
+          pages:
+    outs:
+    - path: data/evaluation/crnn-flatten-full/calibration.csv
+      hash: md5
+      md5: 8e881788bf84cb4d149f1856e81028f1
+      size: 2374
+    - path: data/evaluation/crnn-flatten-full/confusion.csv
+      hash: md5
+      md5: ff14d87b2d8d0388ebbd21cbf0057227
+      size: 2285
+    - path: data/evaluation/crnn-flatten-full/metrics.json
+      hash: md5
+      md5: 4f7f5086fa81ebc9c6bc83e65d2079e2
+      size: 2714
+    - path: data/evaluation/crnn-flatten-full/misreads.csv
+      hash: md5
+      md5: 3a358ddac2c01a332158a3fd97a44fc3
+      size: 28709
+    - path: data/evaluation/crnn-flatten-full/per_group.csv
+      hash: md5
+      md5: 49c996c325541b0c81663f43d1eaa371
+      size: 1331
