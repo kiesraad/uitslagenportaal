@@ -17,7 +17,7 @@ from election.tests.factories import (
 from election.utils import VISIBILITY_MONTHS
 from mainsite.models import RegionCategory
 from mainsite.utils.eml_type import EmlType
-from party.tests.factories import PartyFactory
+from party.tests.factories import CandidateFactory, PartyFactory
 from pv_ocr.utils.toc_schema import PageContent, TableOfContents, TocEntry
 from region.tests.factories import RegionFactory
 from region.views import RegionDetailView, RegionListView
@@ -709,6 +709,33 @@ def test_region_detail_returns_510c_turnout_for_hsb():
 
     assert len(data["voter_turnout_counts"]) == 1
     assert data["voter_turnout_counts"][0]["eml_type"] == EmlType.EML_510c
+
+
+@pytest.mark.django_db
+def test_region_detail_orders_vote_counts_by_list_number_and_candidate_position():
+    contest = ContestFactory()
+    region = RegionFactory(election=contest.election, region_category=RegionCategory.GEMEENTE)
+    # Created against list order, so ordering by primary key would fail.
+    second = PartyFactory(election=contest.election, list_number=2)
+    first = PartyFactory(election=contest.election, list_number=1)
+    candidates = [CandidateFactory(contest=contest, party=first, position=position) for position in (2, 1)]
+    for party, candidate in [(second, None), (first, None), *((first, candidate) for candidate in candidates)]:
+        VoteCount.objects.create(
+            contest=contest,
+            region=region,
+            party=party,
+            candidate=candidate,
+            valid_votes=100,
+            result_level=VoteCount.RESULT_LEVEL_CANDIDATE if candidate else VoteCount.RESULT_LEVEL_PARTY,
+            eml_type=EmlType.EML_510b,
+        )
+
+    data = region_detail(region, "gsb")
+
+    assert [
+               (count["party"]["list_number"], count["candidate"] and count["candidate"]["position"])
+               for count in data["vote_counts"]
+           ] == [(1, 1), (1, 2), (1, None), (2, None)]
 
 
 @pytest.mark.django_db
