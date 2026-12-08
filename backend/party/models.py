@@ -14,6 +14,7 @@ class Party(BaseModel):
     list_number = models.PositiveIntegerField(null=True, blank=True)
 
     class Meta:
+        ordering = ["list_number"]
         constraints = [
             models.UniqueConstraint(
                 fields=["election", "registered_name"],
@@ -41,6 +42,7 @@ class Party(BaseModel):
 
 class Candidate(BaseModel):
     class Meta:
+        ordering = ["position"]
         constraints = [
             models.UniqueConstraint(
                 fields=["contest", "party", "position"],

@@ -156,7 +156,9 @@ class RegionDetailView(CachedReadMixin, RetrieveAPIView):
             .prefetch_related(
                 Prefetch(
                     "vote_counts",
-                    queryset=VoteCount.objects.filter(eml_type=eml_type).select_related("party", "candidate"),
+                    queryset=VoteCount.objects.filter(eml_type=eml_type)
+                    .select_related("party", "candidate")
+                    .order_by("party", "candidate"),
                 ),
                 Prefetch(
                     "voter_turnout_counts",
