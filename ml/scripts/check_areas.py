@@ -7,8 +7,8 @@ from pathlib import Path
 
 import cv2
 from dvc import api
-from mainsite.utils.utils import parallel_map
 
+from mainsite.utils.utils import parallel_map
 from scripts.extract_crops import extract
 
 logger = logging.getLogger(__name__)

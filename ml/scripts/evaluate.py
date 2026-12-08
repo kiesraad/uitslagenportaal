@@ -10,8 +10,8 @@ import mlflow
 from dvc import api
 from matplotlib.figure import Figure
 from PIL import Image
-from pv_ocr.readers import get_reader
 
+from pv_ocr.readers import get_reader
 from scripts.tracking import locked_out_md5, set_experiment, set_tags, split_md5
 
 EXPERIMENT = "number-readers"

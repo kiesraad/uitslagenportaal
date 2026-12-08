@@ -14,6 +14,10 @@ import torch
 from dvc import api
 from mlflow.exceptions import MlflowException
 from PIL import Image
+from torch import nn
+from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
+from torch.utils.data import DataLoader
+
 from pv_ocr.readers.crnn import (
     CRNN,
     beam_search_digits,
@@ -22,10 +26,6 @@ from pv_ocr.readers.crnn import (
     pad_to_batch,
     text_log_probability,
 )
-from torch import nn
-from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
-from torch.utils.data import DataLoader
-
 from scripts.augment import AUGMENT_CHANCE, augment
 from scripts.ocr_models import OCR_MODELS
 from scripts.tracking import discard_stale_checkpoints, set_experiment, set_tags, split_md5

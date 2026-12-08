@@ -12,9 +12,12 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 from dvc import api
+from PIL import Image
+from pyeml_bindings import Eml510
+from pypdf import PdfReader
+
 from file_import.utils.file_handler import build_xml_parser
 from mainsite.utils.utils import parallel_map
-from PIL import Image
 from pv_ocr.management.commands.classify_pvs import collect_pdfs
 from pv_ocr.utils.ocr import letters_only, ocr, open_pdf, pdf_file, render_page
 from pv_ocr.utils.orientation import turn, upright
@@ -33,10 +36,7 @@ from pv_ocr.utils.vote_tables import (
     VoteAreaDetector,
     is_blank,
 )
-from pyeml_bindings import Eml510
-from pypdf import PdfReader
 from region.models import parse_station_number
-
 from scripts.ocr_models import OCR_MODELS
 
 logger = logging.getLogger(__name__)
@@ -107,7 +107,13 @@ def get_args():
     parser.add_argument("output")
     parser.add_argument("--glob", default="**/*.pdf", help="The PDFs in `dir` to crop, for a trial run")
     parser.add_argument("--debug", help="Write each page with the found areas drawn on it to this directory")
+    parser.add_argument("--exclusions", help="The JSON-file of PVs and pages to leave out, each with its reason")
     return parser.parse_args()
+
+
+def load_exclusions(path: Path) -> dict[str, dict]:
+    """The exclusions by PDF path relative to `dir`: `pages` (all when missing) and `reason`."""
+    return {exclusion["pdf"]: exclusion for exclusion in json.loads(path.read_text())}
 
 
 def eml_version(path: Path) -> int:
@@ -317,12 +323,16 @@ def extract(
     pdf: Path,
     toc: list[dict] | None,
     rotations: dict[str, int] | None,
+    excluded_pages: dict[int, str] | None = None,
+    *,
     root: Path,
     output: Path,
     debug: Path | None,
     blank_share: float,
 ) -> list[dict]:
-    """Return the rows for the CSV of each number on the vote pages of the PDF; write the saved crops."""
+    """Return the rows for the CSV of each number on the vote pages of the PDF; write the saved crops.
+
+    `excluded_pages` are left out by reason, after detection, so a list continued on them keeps its table count."""
     relative = pdf.relative_to(root).as_posix()
 
     def page_upright(image: Image.Image, page: int) -> np.ndarray:
@@ -431,7 +441,7 @@ def extract(
                     rows.append(row)
                     if row["saved"]:
                         crops.append((path, gray[y : y + h + round(BOTTOM_PADDING * h), x:right]))
-        if off := off_size_pages(rows):
+        if off := off_size_pages(rows) | (excluded_pages or {}):
             for page, reason in sorted(off.items()):
                 logger.info("Page %s: %s, left out", page, reason)
             skipped += sorted(off)
@@ -465,7 +475,14 @@ def main():
         debug.mkdir(parents=True, exist_ok=True)
     tocs = json.loads(Path(args.tocs).read_text())
     orientations = json.loads(Path(args.orientations).read_text())
-    pdfs = collect_pdfs([root], args.glob)
+    exclusions = load_exclusions(Path(args.exclusions)) if args.exclusions else {}
+    pdfs = []
+    for pdf in collect_pdfs([root], args.glob):
+        exclusion = exclusions.get(pdf.relative_to(root).as_posix())
+        if exclusion and "pages" not in exclusion:
+            logger.info("%s: %s, left out", pdf.relative_to(root).as_posix(), exclusion["reason"])
+        else:
+            pdfs.append(pdf)
     output.mkdir(parents=True, exist_ok=True)
 
     with parallel_map(params["jobs"]) as run:
@@ -474,6 +491,12 @@ def main():
             pdfs,
             [tocs.get(pdf.relative_to(root).as_posix()) for pdf in pdfs],
             [orientations.get(pdf.relative_to(root).as_posix()) for pdf in pdfs],
+            [
+                dict.fromkeys(exclusion["pages"], exclusion["reason"])
+                if (exclusion := exclusions.get(pdf.relative_to(root).as_posix()))
+                else None
+                for pdf in pdfs
+            ],
         )
         with (output / "crops.csv").open("w", newline="") as file:
             writer = csv.DictWriter(file, CSV_FIELDS)

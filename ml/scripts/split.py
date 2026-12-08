@@ -110,9 +110,7 @@ def main():
     splits = assign(selected, {split: params[split] / total for split in SPLITS}, random.Random(params["random-seed"]))
     # Left out after `assign`, so the other models keep the gemeenten of their splits.
     splits = {
-        split: [
-            row for row in split_rows if row["model"] not in CENTRALLY_COUNTED_MODELS
-        ]
+        split: [row for row in split_rows if row["model"] not in CENTRALLY_COUNTED_MODELS]
         for split, split_rows in splits.items()
     }
 

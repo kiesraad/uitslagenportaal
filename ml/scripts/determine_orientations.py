@@ -6,13 +6,13 @@ from pathlib import Path
 
 import numpy as np
 from dvc import api
+
 from mainsite.utils.utils import parallel_map
 from pv_ocr.management.commands.classify_pvs import collect_pdfs
 from pv_ocr.management.commands.determine_pv_toc import pdf_model
 from pv_ocr.utils.ocr import open_pdf, pdf_file, render_page
 from pv_ocr.utils.orientation import rotation
 from pv_ocr.utils.pv_toc import LIST_CONTENTS, VOTE_COUNT_CONTENTS, PageContent
-
 from scripts.ocr_models import OCR_MODELS
 
 logger = logging.getLogger(__name__)

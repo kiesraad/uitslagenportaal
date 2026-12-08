@@ -21,10 +21,12 @@ stages:
     - data/orientations.json
   extract_crops:
     cmd: python -m scripts.extract_crops data/testdata data/tocs.json data/orientations.json data/crops
+      --exclusions data/exclusions.json
     deps:
     - data/testdata
     - data/tocs.json
     - data/orientations.json
+    - data/exclusions.json
     - scripts/extract_crops.py
     - scripts/ocr_models.py
     - ../backend/pv_ocr/utils/orientation.py

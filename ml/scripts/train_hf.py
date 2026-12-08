@@ -12,7 +12,6 @@ import torch
 from dvc import api
 from mlflow.exceptions import MlflowException
 from PIL import Image
-from pv_ocr.readers import digit_suppress_tokens, to_digits
 from transformers import (
     EarlyStoppingCallback,
     Seq2SeqTrainer,
@@ -22,6 +21,7 @@ from transformers import (
 )
 from transformers.trainer_utils import get_last_checkpoint
 
+from pv_ocr.readers import digit_suppress_tokens, to_digits
 from scripts.tracking import discard_stale_checkpoints, set_experiment, set_tags, split_md5
 
 EXPERIMENT = "number-reader-training"
