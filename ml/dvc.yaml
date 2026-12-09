@@ -17,8 +17,6 @@ stages:
     - scripts/ocr_models.py
     - ../backend/pv_ocr/utils/orientation.py
     - ../backend/pv_ocr/utils/ocr.py
-    params:
-      - jobs
     outs:
     - data/orientations.json
   extract_crops:
@@ -35,7 +33,6 @@ stages:
     - ../backend/pv_ocr/utils/pv_toc.py
     - ../backend/pv_ocr/utils/pv_classifier.py
     params:
-      - jobs
       - extract_crops.blank
     outs:
     - data/crops
@@ -52,22 +49,142 @@ stages:
     - split.random-seed
     outs:
     - data/split
-  evaluate:
+  # The stages below read data/crops but depend on data/split only: its md5 column changes with each crop it
+  # lists, and checking the crops for every stage would make `dvc status` slow.
+  # Frozen, as the CRNN is the model worked on: `repro` skips it and `pull` still fetches its model.
+  train_hf:
+    frozen: true
+    cmd: python -m scripts.train_hf data/split data/crops data/models/${train_hf.name}
+    deps:
+    - data/split
+    - scripts/train_hf.py
+    - scripts/tracking.py
+    - ../backend/pv_ocr/readers/__init__.py
+    - ../backend/pv_ocr/utils/ocr.py
+    params:
+    - train_hf
+    outs:
+    - data/models/${train_hf.name}
+  train_crnn_attention:
+    cmd: python -m scripts.train_crnn data/split data/crops data/models/crnn-attention --variant crnn-attention
+    deps:
+    - data/split
+    - scripts/train_crnn.py
+    - scripts/augment.py
+    - scripts/tracking.py
+    - scripts/ocr_models.py
+    - ../backend/pv_ocr/readers/__init__.py
+    - ../backend/pv_ocr/readers/crnn.py
+    params:
+    - train_crnn.defaults
+    - train_crnn.variants.crnn-attention
+    - evaluate.macro-min-crops
+    outs:
+    - data/models/crnn-attention
+  # Frozen: it scored the same as `crnn-attention`, which is the model worked on.
+  train_crnn_flatten:
+    frozen: true
+    cmd: python -m scripts.train_crnn data/split data/crops data/models/crnn-flatten --variant crnn-flatten
+    deps:
+    - data/split
+    - scripts/train_crnn.py
+    - scripts/augment.py
+    - scripts/tracking.py
+    - scripts/ocr_models.py
+    - ../backend/pv_ocr/readers/__init__.py
+    - ../backend/pv_ocr/readers/crnn.py
+    params:
+    - train_crnn.defaults
+    - train_crnn.variants.crnn-flatten
+    - evaluate.macro-min-crops
+    outs:
+    - data/models/crnn-flatten
+  attention_maps:
+    cmd: >-
+      python -m scripts.attention_maps data/models/crnn-attention data/split/validate.csv data/crops
+      data/evaluation/crnn-attention/attention
+    deps:
+    - data/models/crnn-attention
+    - data/split/validate.csv
+    - scripts/attention_maps.py
+    - scripts/tracking.py
+    - ../backend/pv_ocr/readers/__init__.py
+    - ../backend/pv_ocr/readers/crnn.py
+    params:
+    - attention_maps
+    outs:
+    - data/evaluation/crnn-attention/attention
+  # Frozen, as its readers are the TrOCR baselines; unfreeze it to evaluate a new one.
+  evaluate_readers:
     foreach: ${evaluate.readers}
     do:
+      frozen: true
       cmd: python -m scripts.evaluate data/split/test.csv data/crops data/evaluation/${key} --reader ${key}
       deps:
       - data/split/test.csv
-      - data/crops
       - scripts/evaluate.py
+      - scripts/tracking.py
       - ../backend/pv_ocr/readers/__init__.py
-      - ../backend/pv_ocr/readers/trocr.py
+      - ../backend/pv_ocr/readers/${item.reader}.py
       - ../backend/pv_ocr/utils/ocr.py
       params:
       - evaluate.pages
       - evaluate.random-seed
       - evaluate.macro-min-crops
       - evaluate.readers.${key}
+      metrics:
+      - data/evaluation/${key}/metrics.json:
+          cache: false
+      outs:
+      - data/evaluation/${key}/misreads.csv
+      - data/evaluation/${key}/calibration.csv
+      - data/evaluation/${key}/confusion.csv
+      - data/evaluation/${key}/per_group.csv
+  # As `evaluate_readers`, for the readers of a trained model, with its folder as a dependency.
+  evaluate_trained:
+    foreach: ${evaluate.trained}
+    do:
+      cmd: python -m scripts.evaluate data/split/test.csv data/crops data/evaluation/${key} --reader ${key}
+      deps:
+      - data/split/test.csv
+      - ${item.checkpoint}
+      - scripts/evaluate.py
+      - scripts/tracking.py
+      - ../backend/pv_ocr/readers/__init__.py
+      - ../backend/pv_ocr/readers/${item.reader}.py
+      - ../backend/pv_ocr/utils/ocr.py
+      params:
+      - evaluate.pages
+      - evaluate.random-seed
+      - evaluate.macro-min-crops
+      - evaluate.trained.${key}
+      metrics:
+      - data/evaluation/${key}/metrics.json:
+          cache: false
+      outs:
+      - data/evaluation/${key}/misreads.csv
+      - data/evaluation/${key}/calibration.csv
+      - data/evaluation/${key}/confusion.csv
+      - data/evaluation/${key}/per_group.csv
+  # As `evaluate_trained`, frozen, for the readers in `evaluate.retired`.
+  evaluate_trained_retired:
+    foreach: ${evaluate.retired}
+    do:
+      frozen: true
+      cmd: python -m scripts.evaluate data/split/test.csv data/crops data/evaluation/${key} --reader ${key}
+      deps:
+      - data/split/test.csv
+      - ${item.checkpoint}
+      - scripts/evaluate.py
+      - scripts/tracking.py
+      - ../backend/pv_ocr/readers/__init__.py
+      - ../backend/pv_ocr/readers/${item.reader}.py
+      - ../backend/pv_ocr/utils/ocr.py
+      params:
+      - evaluate.pages
+      - evaluate.random-seed
+      - evaluate.macro-min-crops
+      - evaluate.retired.${key}
       metrics:
       - data/evaluation/${key}/metrics.json:
           cache: false

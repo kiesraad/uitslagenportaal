@@ -1,0 +1,31 @@
+#cloud-config
+# Sets up a GPU instance for training; see "Training on a Scaleway GPU instance" in docs/pv-ocr.md. The create command
+# there fills in @BRANCH@ and @INSTANCE_TYPE@. No secrets: the instance's metadata service serves this file to any
+# process.
+
+packages:
+  - screen
+
+write_files:
+  # Moved into the clone below; `git clone` needs an empty directory.
+  - path: /root/docker-compose.override.yml
+    content: |
+      services:
+        ml:
+          environment:
+            INSTANCE_TYPE: @INSTANCE_TYPE@
+          deploy:
+            resources:
+              reservations:
+                devices:
+                  - driver: nvidia
+                    count: all
+                    capabilities: [gpu]
+
+runcmd:
+  # For the port-forward to MLflow from the instance; not in Ubuntu's archive. The channel follows the cluster.
+  - snap install kubectl --classic --channel=1.36/stable
+  - git clone --branch @BRANCH@ https://github.com/kiesraad/uitslagenportaal.git /root/uitslagenportaal
+  - mv /root/docker-compose.override.yml /root/uitslagenportaal/
+  # The image takes a while; building it here overlaps with setting up the port-forward.
+  - cd /root/uitslagenportaal && docker compose build ml

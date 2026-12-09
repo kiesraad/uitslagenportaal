@@ -6,6 +6,7 @@ import re
 import zlib
 from functools import lru_cache, partial
 from pathlib import Path
+from typing import NamedTuple
 
 import cv2
 import numpy as np
@@ -26,7 +27,9 @@ from pv_ocr.utils.vote_tables import (
     BorderedTableDetector,
     Box,
     CountFieldDetector,
+    Detection,
     GrayColumnDetector,
+    VoteAreaDetector,
     is_blank,
 )
 from pyeml_bindings import Eml510
@@ -37,26 +40,28 @@ from scripts.ocr_models import OCR_MODELS
 
 logger = logging.getLogger(__name__)
 
-# A corrigendum is labelled from the last 510b: the `_correctie<n>` of the session that made it, or the first 510b
-# where the gemeentelijk stembureau made it before setting its counts.
 CORRIGENDUM_MODELS = {"Na14-1", "Na14-2-B1"}
-# Some gemeenten attach the original PV to a corrigendum, after it.
+"""A corrigendum is labelled from the last 510b: the `_correctie<n>` of the session that made it, or the first 510b
+where the gemeentelijk stembureau made it before setting its counts."""
 ATTACHED_MODELS = {"N10-1", "N10-2"}
-# The models that print the original count before each field.
+"""Some gemeenten attach the original PV to a corrigendum, after it."""
 PRINTED_ORIGINALS_MODELS = {"Na14-2-B1"}
-# The share of counts that are not 0 but blank above which a PV is left out; most PVs have none.
+"""The models that print the original count before each field."""
 MAX_BLANK_SHARE = 0.1
-# Gemeenten fill in the templates differently, so a candidate page tries each layout, and the one placing the most
-# candidates wins: faint row lines can cut a table of digit boxes short. Digit boxes are the more specific, so they
-# win a tie, as with a layout one row off, whose extra row falls past the last candidate.
+"""The share of counts that are not 0 but blank above which a PV is left out; most PVs have none."""
 CANDIDATE_DETECTORS = [BorderedTableDetector(), GrayColumnDetector(), GrayColumnDetector(level=200)]
+"""Each layout a candidate page tries, as gemeenten fill in the templates differently; the one placing the most wins.
+
+Faint row lines can cut a table of digit boxes short. Digit boxes are the more specific, so they win a tie, as with a
+layout one row off, whose extra row falls past the last candidate."""
 COUNT_DETECTOR = CountFieldDetector()
 CANDIDATES_PER_TABLE = 25
-# Many write on the bottom line of a row, so digits run into the row below, by up to a third of a row; seldom above.
 BOTTOM_PADDING = 0.35
-# A vote can run over the right border of its table, into empty paper or the margin of the next table. A count ends at
-# its label box, which is printed.
+"""Many write on the bottom line of a row, so digits run into the row below, by up to a third of a row; seldom above."""
 RIGHT_PADDING = 0.25
+"""A vote can run over the right border of its table, into empty paper or the margin of the next table.
+
+A count ends at its label box, which is printed."""
 
 COUNT_REASONS = {
     "A": "geldige stempassen",
@@ -68,7 +73,7 @@ COUNT_REASONS = {
     "I": "meer getelde stembiljetten",
     "J": "minder getelde stembiljetten",
 }
-CSV_FIELDS = ["path", "pdf", "model", "page", "content", "field", "label", "blank", "changed", "saved"]
+CSV_FIELDS = ["path", "pdf", "model", "page", "content", "field", "label", "text", "blank", "changed", "saved"]
 
 
 def get_args():
@@ -134,23 +139,61 @@ def count_fields(content: PageContent, counts: dict[str, int]) -> list[str]:
     return []
 
 
+class Placement(NamedTuple):
+    """The candidates one detector places on a page."""
+
+    detector: VoteAreaDetector
+    detection: Detection
+    areas: list[tuple[str, Box]]  # of the candidates on the list
+    rows: int  # rows numbered as candidates, also past the last one on the list
+    tables: int
+
+
 def candidate_areas(
     gray: np.ndarray, tables: list[list[Box]], entry: dict, tables_before: int, counts: dict
-) -> tuple[list[tuple[str, Box]], int] | None:
-    """The field and area of each candidate on the page, and the number of tables; None when two tables were taken for
-    one column, which would give their rows the same candidates."""
+) -> tuple[list[tuple[str, Box]], int, int] | None:
+    """The field and area of each candidate on the page, the number of rows numbered as candidates, and the number of
+    tables; None when two tables were taken for one column, which would give their rows the same candidates."""
     # The right-hand table holds the next candidates, also when the left one is not found.
     columns = [int(table[0][0] > 0.6 * gray.shape[1]) for table in tables]
-    areas = [
-        (f"L{entry['list_number']}-{(tables_before + column) * CANDIDATES_PER_TABLE + row}", area)
-        for column, table in zip(columns, tables)
+    areas = []
+    for column, table in zip(columns, tables):
+        before = (tables_before + column) * CANDIDATES_PER_TABLE
+        # One row where the list has more candidates is the header row ("Stemmen"), found without the rows below.
+        if len(table) == 1 and f"L{entry['list_number']}-{before + 2}" in counts:
+            logger.info("Page %s: only a header row found for candidate %d on, left out", entry["page"], before + 1)
+            continue
         # A subtotal row can be taken for a 26th.
-        for row, area in enumerate(table[:CANDIDATES_PER_TABLE], 1)
-    ]
+        areas += [
+            (f"L{entry['list_number']}-{before + row}", area)
+            for row, area in enumerate(table[:CANDIDATES_PER_TABLE], 1)
+        ]
     if len({field for field, _ in areas}) < len(areas):
         return None
     # Rows past the last candidate are empty.
-    return [(field, area) for field, area in areas if field in counts], max(columns, default=-1) + 1
+    return [(field, area) for field, area in areas if field in counts], len(areas), max(columns, default=-1) + 1
+
+
+def pick_detection(found: list[Placement]) -> Placement:
+    """The placement with most areas, on a tie a bordered table first, then one with fewer estimated right borders.
+
+    Shaded rows can widen an estimated border. A gray level that numbers more rows wins only if its areas are as large:
+    the other level may have missed a row, or this one stopped at a box line."""
+
+    def size(placement: Placement) -> tuple[float, ...]:
+        return tuple(float(np.median([box[i] for _, box in placement.areas])) for i in (2, 3))
+
+    most = max(len(placement.areas) for placement in found)
+    tied = [placement for placement in found if len(placement.areas) == most]
+    best = max(tied, key=lambda p: (isinstance(p.detector, BorderedTableDetector), -p.detection.estimated))
+    if isinstance(best.detector, BorderedTableDetector) or not most:
+        return best
+    fuller = [
+        placement
+        for placement in tied
+        if placement.rows > best.rows and all(abs(a - b) <= 0.1 * b for a, b in zip(size(placement), size(best)))
+    ]
+    return max(fuller, key=lambda placement: placement.rows, default=best)
 
 
 def page_areas(
@@ -162,13 +205,16 @@ def page_areas(
     if content in LIST_CONTENTS:
         found = []
         for detector in CANDIDATE_DETECTORS:
-            deskewed, tables = detector.detect(gray)
-            if (result := candidate_areas(deskewed, tables, entry, tables_before, counts)) is not None:
-                found.append((deskewed, *result))
+            detection = detector.detect(gray)
+            if (result := candidate_areas(detection.page, detection.tables, entry, tables_before, counts)) is not None:
+                found.append(Placement(detector, detection, *result))
         if not found:
             logger.info("Page %s: two tables in one column", entry["page"])
             return gray, [], 0
-        return max(found, key=lambda result: len(result[1]))
+        best = pick_detection(found)
+        if best.detection.estimated:
+            logger.info("Page %s: right border estimated for %d table(s)", entry["page"], best.detection.estimated)
+        return best.detection.page, best.areas, best.tables
 
     fields = count_fields(content, counts)
     areas = COUNT_DETECTOR.detect(gray, fields, originals=model in PRINTED_ORIGINALS_MODELS)
@@ -310,6 +356,8 @@ def extract(
                         "blank": is_blank(gray[y : y + h, x : x + w]),
                         "changed": "" if original is None or attached else counts[field] != original.get(field),
                     }
+                    # What a reader should read: nothing where the field is blank.
+                    row["text"] = "" if row["blank"] else str(row["label"])
                     row["saved"] = is_saved(row, blank_share)
                     rows.append(row)
                     if row["saved"]:

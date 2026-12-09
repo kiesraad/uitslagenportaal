@@ -16,7 +16,6 @@ from pathlib import Path
 import fiftyone as fo
 from fiftyone import ViewField as F
 
-NAME = "crops"
 SPLITS = ("train", "validate", "test")
 
 
@@ -24,11 +23,11 @@ def flag(value: str) -> bool | None:
     return {"True": True, "False": False}.get(value)
 
 
-def load(crops: Path, sample: int | None) -> fo.Dataset:
+def load(name: str, crops: Path, sample: int | None) -> fo.Dataset:
     rows = [row for row in csv.DictReader((crops / "crops.csv").open()) if row["saved"] == "True"]
     if sample and sample < len(rows):
         rows = random.Random(0).sample(rows, sample)
-    dataset = fo.Dataset(NAME, overwrite=True, persistent=True)
+    dataset = fo.Dataset(name, overwrite=True, persistent=True)
     dataset.add_samples(
         fo.Sample(
             filepath=str((crops / row["path"]).resolve()),
@@ -38,6 +37,7 @@ def load(crops: Path, sample: int | None) -> fo.Dataset:
             page=int(row["page"]),
             content=row["content"],
             field=row["field"],
+            text=row.get("text"),
             blank=flag(row["blank"]),
             changed=flag(row["changed"]),
         )
@@ -107,6 +107,7 @@ def get_args():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("crops", type=Path, nargs="?", default=Path("ml/data/crops"), help="extract_crops output")
     parser.add_argument("--splits", type=Path, default=Path("ml/data/split"), help="split output")
+    parser.add_argument("--name", default="crops", help="The FiftyOne dataset; another one keeps its own tags")
     parser.add_argument("--sample", type=int, help="Load this many crops at random rather than all of them")
     parser.add_argument("--reload", action="store_true", help="Load crops.csv again, which drops the tags given")
     parser.add_argument("--export-tags", type=Path, help="Write the tagged crops to this CSV instead of browsing")
@@ -130,10 +131,10 @@ def get_args():
 def main():
     args = get_args()
     # The dataset is kept between runs, with the tags given in the app.
-    if args.reload or args.sample or not fo.dataset_exists(NAME):
-        dataset = load(args.crops, args.sample)
+    if args.reload or args.sample or not fo.dataset_exists(args.name):
+        dataset = load(args.name, args.crops, args.sample)
     else:
-        dataset = fo.load_dataset(NAME)
+        dataset = fo.load_dataset(args.name)
     # Every run, so the splits stay in step with a new split run without dropping the tags.
     mark_splits(dataset, args.crops, args.splits)
     if args.view:

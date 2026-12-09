@@ -383,6 +383,10 @@ The chart version pins the MLflow version, and the `db-migration` init container
 image: bump both together. A new MLflow version migrates the database on the next start, and that migration
 does not roll back: take a `pg_dump` first.
 
+The chart also holds the `mlflow-forwarder` service account, which may read the pods in the namespace and
+port-forward to them and do nothing else, for a training instance to reach MLflow without your laptop; see the step
+"Reach MLflow" in [pv-ocr.md](pv-ocr.md#training-on-a-scaleway-gpu-instance).
+
 There is no route or authentication; reach the UI and the tracking API with a port-forward, and point clients at it
 with `MLFLOW_TRACKING_URI=http://localhost:5005`:
 

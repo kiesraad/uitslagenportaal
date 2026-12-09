@@ -51,6 +51,27 @@ domain rule, a non-obvious trade-off, a reason for doing it the awkward way.
   produced it: no "changed to…", "used to be…", "as requested", or references to a review
   remark or an earlier implementation. If a comment would read as stale a month from now,
   leave it out.
+- Document a Python constant or class attribute with a docstring on the line after it, not a
+  `#` comment, so IDEs show it.
+
+## Naming
+
+A name says what a thing is or does without its module or call site to explain it.
+
+- **Functions and methods** are a verb phrase for what they do (`normalise_crop`,
+  `render_attention_grid`), or a noun phrase for the value they return (`frame_counts`,
+  `text_log_probability`), not a bare generic word (`pad`, `grid`, `predict`).
+  Conventional names stay: `main`, `get_args`, `forward`, `read`, `save`/`load`.
+- **Classes** are a noun phrase specific enough out of context (`ResidualBlock`,
+  `WidthSortedBatchSampler`, not `Block`).
+- **Constants** are `UPPER_SNAKE_CASE`, naming the quantity and not only its context
+  (`CROP_HEIGHT`, not `HEIGHT`; `ROW_BELOW_HEIGHT_RANGE`, not `BELOW`):
+  - `MIN_`/`MAX_` for a limit, with the unit in the name when it is not obvious
+    (`MAX_ROTATION_DEGREES`);
+  - `_CHANCE` for a probability that something happens, `_SHARE` for a fraction of a whole,
+    `_BAND` for a `(start, end)` share of a crop or page (`BODY_BAND`), and `_RANGE` for a
+    `(low, high)` that a value is drawn from;
+  - a collection in the plural (`OCR_MODELS`, `HEIGHT_POOLINGS`).
 
 ## Layout
 

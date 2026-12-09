@@ -1,0 +1,88 @@
+{
+  "all": {
+    "crops": 2384,
+    "pages": 300,
+    "exact_match": 0.9773489932885906,
+    "page_exact_match": 0.8866666666666667,
+    "blank_exact_match": 0.9896907216494846,
+    "written_exact_match": 0.9768255356362047,
+    "blank_recall": 0.979381443298969,
+    "blank_precision": 0.9047619047619048,
+    "ece": 0.016881838765920355,
+    "confusion_1_7": 0.0,
+    "confusion_7_1": 0.0,
+    "digit_error_rate": 0.02444636180615478
+  },
+  "N10-1": {
+    "crops": 1204,
+    "pages": 95,
+    "exact_match": 0.9983388704318937,
+    "page_exact_match": 0.9789473684210527,
+    "blank_exact_match": 1.0,
+    "written_exact_match": 0.9982608695652174,
+    "blank_recall": 1.0,
+    "blank_precision": 0.9642857142857143,
+    "ece": 0.0024832888843609137,
+    "confusion_1_7": 0.0,
+    "confusion_7_1": 0.0,
+    "digit_error_rate": 0.0013029315960911836
+  },
+  "N10-2": {
+    "crops": 285,
+    "pages": 95,
+    "exact_match": 0.8491228070175438,
+    "page_exact_match": 0.7578947368421053,
+    "written_exact_match": 0.8491228070175438,
+    "ece": 0.11450242337427637,
+    "confusion_1_7": 0.0,
+    "confusion_7_1": 0.0,
+    "digit_error_rate": 0.09090909090909094
+  },
+  "Na14-1": {
+    "crops": 5,
+    "pages": 2,
+    "exact_match": 1.0,
+    "page_exact_match": 1.0,
+    "written_exact_match": 1.0,
+    "ece": 6.183385849001244e-05,
+    "confusion_1_7": 0.0,
+    "digit_error_rate": 0.0
+  },
+  "Na14-2-B1": {
+    "crops": 24,
+    "pages": 12,
+    "exact_match": 0.9166666666666666,
+    "page_exact_match": 0.8333333333333334,
+    "written_exact_match": 0.9166666666666666,
+    "ece": 0.10019094000260043,
+    "confusion_1_7": 0.0,
+    "digit_error_rate": 0.046511627906976716
+  },
+  "Na31-2-B1": {
+    "crops": 866,
+    "pages": 96,
+    "exact_match": 0.9919168591224018,
+    "page_exact_match": 0.9270833333333334,
+    "blank_exact_match": 0.9767441860465116,
+    "written_exact_match": 0.9927095990279465,
+    "blank_recall": 0.9534883720930233,
+    "blank_precision": 0.8367346938775511,
+    "ece": 0.007815629312678304,
+    "confusion_1_7": 0.0,
+    "confusion_7_1": 0.0,
+    "digit_error_rate": 0.005623242736644829
+  },
+  "macro": {
+    "models": 3,
+    "blank_exact_match": 0.9883720930232558,
+    "blank_precision": 0.9005102040816326,
+    "blank_recall": 0.9767441860465116,
+    "confusion_1_7": 0.0,
+    "confusion_7_1": 0.0,
+    "digit_error_rate": 0.032611755080608984,
+    "ece": 0.04160044719043853,
+    "exact_match": 0.9464595121906131,
+    "page_exact_match": 0.8879751461988304,
+    "written_exact_match": 0.9466977585369026
+  }
+}

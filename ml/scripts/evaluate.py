@@ -2,19 +2,17 @@ import argparse
 import csv
 import json
 import logging
-import os
 import random
 from collections import Counter, defaultdict
 from pathlib import Path
 
 import mlflow
-import yaml
 from dvc import api
 from matplotlib.figure import Figure
-from mlflow.exceptions import MlflowException
 from PIL import Image
-
 from pv_ocr.readers import get_reader
+
+from scripts.tracking import locked_out_md5, set_experiment, set_tags, split_md5
 
 EXPERIMENT = "number-readers"
 BATCH = 256  # crops opened and read at a time, between progress logs
@@ -30,7 +28,9 @@ def get_args():
     parser.add_argument("crops_csv", help="The test split, listing crops as crops.csv does")
     parser.add_argument("crops", help="The output of extract_crops")
     parser.add_argument("output")
-    parser.add_argument("--reader", required=True, help="A key of `evaluate.readers` in params.yaml")
+    parser.add_argument(
+        "--reader", required=True, help="A key of `evaluate.readers`, `evaluate.trained` or `evaluate.retired`"
+    )
     return parser.parse_args()
 
 
@@ -122,6 +122,9 @@ def metrics(results: list[dict]) -> dict:
         "page_exact_match": mean([all(page) for page in page_results.values()]),
         "blank_exact_match": mean([result["correct"] for result in results if result["blank"]]),
         "written_exact_match": mean([result["correct"] for result in results if not result["blank"]]),
+        # Whether a reader tells nothing written from a written 0, as a corrigendum needs.
+        "blank_recall": mean([result["read_nothing"] for result in results if result["blank"]]),
+        "blank_precision": mean([result["blank"] for result in results if result["read_nothing"]]),
         "ece": sum(b["count"] * abs(b["accuracy"] - b["confidence"]) for b in calibration(results)) / len(results),
         "confusion_1_7": share(matrix, "1", "7"),
         "confusion_7_1": share(matrix, "7", "1"),
@@ -165,6 +168,7 @@ def read(rows: list[dict], crops: Path, reader) -> list[dict]:
                 {
                     **row,
                     "blank": row["blank"] == "True",
+                    "read_nothing": reading.digits == "",
                     "prediction": prediction,
                     "confidence": reading.confidence,
                     "correct": prediction == row["label"],
@@ -185,17 +189,14 @@ def main():
     """Read the crops of a sample of the test split with a reader, and write and log to MLflow how well it did."""
     params = api.params_show()["evaluate"]
     args = get_args()
-    config = dict(params["readers"][args.reader])
-    if "MLFLOW_TRACKING_URI" not in os.environ:
-        raise SystemExit("Set MLFLOW_TRACKING_URI; without it MLflow would log to a local directory")
-    # Before the reading, which takes long, so an unreachable server fails fast.
-    try:
-        mlflow.set_experiment(EXPERIMENT)
-    except MlflowException as error:
-        raise SystemExit(f"MLflow at {mlflow.get_tracking_uri()} cannot be reached: {error}")
+    trained = params["trained"] | params["retired"]
+    reader_config = (params["readers"] | trained)[args.reader]
+    config = dict(reader_config)
+    pages = config.pop("pages", params["pages"])
+    set_experiment(EXPERIMENT)
 
     rows = list(csv.DictReader(Path(args.crops_csv).open()))
-    rows = sample_pages(rows, params["pages"], random.Random(params["random-seed"]))
+    rows = sample_pages(rows, pages, random.Random(params["random-seed"]))
     logger.info("%s: reading %d crops", args.reader, len(rows))
     results = read(rows, Path(args.crops), get_reader(config.pop("reader"), **config))
 
@@ -237,16 +238,17 @@ def main():
         ],
     )
 
-    lock = yaml.safe_load(Path("dvc.lock").read_text())
-    split_md5 = next(out["md5"] for out in lock["stages"]["split"]["outs"] if out["path"] == "data/split")
     with mlflow.start_run(run_name=args.reader):
         # MLflow tags the git commit itself, as `mlflow.source.git.commit`.
-        mlflow.set_tag("split_md5", split_md5)
-        reader_config = params["readers"][args.reader]
+        set_tags({"split_md5": split_md5()})
+        if args.reader in trained:
+            checkpoint = reader_config["checkpoint"]
+            training_run = json.loads((Path(checkpoint) / "training_run.json").read_text())
+            set_tags({"training_run_id": training_run["run_id"], "model_md5": locked_out_md5(checkpoint)})
         mlflow.log_params(
             {
                 **reader_config,
-                "pages": params["pages"],
+                "pages": pages,
                 "random_seed": params["random-seed"],
                 "macro_min_crops": params["macro-min-crops"],
                 "crops": len(results),

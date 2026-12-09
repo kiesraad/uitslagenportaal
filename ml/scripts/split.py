@@ -1,5 +1,6 @@
 import argparse
 import csv
+import hashlib
 import logging
 import random
 import re
@@ -13,6 +14,8 @@ from scripts.extract_crops import CORRIGENDUM_MODELS, CSV_FIELDS
 SPLITS = ("train", "validate", "test")
 # Train only: the 510b holds the recount of the gemeentelijk stembureau, which differs from what is written in about 5%.
 RECOUNTED = {("N10-2", "votes-cast"), ("N10-2", "differences")}
+SPLIT_CSV_FIELDS = CSV_FIELDS + ["md5"]
+"""The columns of `crops.csv` and each crop's md5, so the split changes when a crop image it lists does."""
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +33,8 @@ def stembureau(row: dict) -> tuple[PurePosixPath, str]:
 
 
 def select(rows: list[dict], blank_share: float, rng: random.Random) -> list[dict]:
-    """The saved crops whose label is what is written, and as many saved blank ones at random as `blank_share` of those.
+    """The saved crops whose label is what is written, and as many saved blank ones labelled 0 at random as
+    `blank_share` of those.
 
     A corrigendum is filled in only where a count changed, so only its changed crops are kept. Where its count did not
     change, or it has a single 510b, the first 510b may hold the correction already, so the original PV of that
@@ -49,6 +53,10 @@ def select(rows: list[dict], blank_share: float, rng: random.Random) -> list[dic
     kept = [row for row in kept if row["saved"] == "True"]
     written = [row for row in kept if row["blank"] != "True"]
     blank = [row for row in kept if row["blank"] == "True" and row["model"] not in CORRIGENDUM_MODELS]
+    # A blank field means 0; where the 510b says otherwise, the crop or the 510b is wrong.
+    if disagree := sum(row["label"] != "0" for row in blank):
+        logger.info("%d saved blank crops whose label is not 0 left out", disagree)
+        blank = [row for row in blank if row["label"] == "0"]
     wanted = round(blank_share * len(written))
     if len(blank) < wanted:
         logger.warning(
@@ -89,21 +97,27 @@ def assign(rows: list[dict], shares: dict[str, float], rng: random.Random) -> di
 
 
 def main():
-    """Split the crops in `crops` into a CSV per split in `output`, listing the crops as `crops.csv` does."""
+    """Split the crops in `crops` into a CSV per split in `output`, listing the crops as `crops.csv` does, with the md5
+    of each crop's PNG."""
     params = api.params_show()["split"]
     args = get_args()
     rows = list(csv.DictReader((Path(args.crops) / "crops.csv").open()))
-    rng = random.Random(params["random-seed"])
     total = sum(params[split] for split in SPLITS)
-    splits = assign(select(rows, params["blank"], rng), {split: params[split] / total for split in SPLITS}, rng)
+    # A generator each, so a change in the blank crops does not move gemeenten to another split.
+    selected = select(rows, params["blank"], random.Random(params["random-seed"]))
+    splits = assign(selected, {split: params[split] / total for split in SPLITS}, random.Random(params["random-seed"]))
     for split in ("validate", "test"):
         splits[split] = [row for row in splits[split] if (row["model"], row["content"]) not in RECOUNTED]
+
+    for row in (row for selected in splits.values() for row in selected):
+        with (Path(args.crops) / row["path"]).open("rb") as file:
+            row["md5"] = hashlib.file_digest(file, "md5").hexdigest()
 
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
     for split, selected in splits.items():
         with (output / f"{split}.csv").open("w", newline="") as file:
-            writer = csv.DictWriter(file, CSV_FIELDS)
+            writer = csv.DictWriter(file, SPLIT_CSV_FIELDS)
             writer.writeheader()
             writer.writerows(selected)
         blank = sum(row["blank"] == "True" for row in selected)
