@@ -218,5 +218,166 @@
  {
   "pdf": "GR2026/1903-eijsden-margraten/GR2026_N10-1_1903-eijsden-margraten_SB3.pdf",
   "reason": "result corrected by the gemeentelijk stembureau (Na 31-1, 1.2.1); the 510b holds the corrected counts"
+ },
+ {
+  "pdf": "GR2026/0310-de-bilt/GR2026_Na31-2-B1_0310-de-bilt_SB7.pdf",
+  "pages": [
+   8
+  ],
+  "reason": "final counts written beside the candidate names, adding up to the list total; the boxes hold a partial count"
+ },
+ {
+  "pdf": "GR2026/0441-schagen/GR2026_N10-1_0441-schagen_SB31.pdf",
+  "pages": [
+   11
+  ],
+  "reason": "boxes scribbled through; the counts are written beside the candidate names"
+ },
+ {
+  "pdf": "GR2026/1901-bodegraven-reeuwijk/GR2026_N10-1_1901-bodegraven-reeuwijk_SB15.pdf",
+  "pages": [
+   12
+  ],
+  "reason": "counted in two parts: the boxes hold the first part, the sums are written beside them"
+ },
+ {
+  "pdf": "GR2026/0171-noordoostpolder/GR2026_N10-1_0171-noordoostpolder_SB24.pdf",
+  "pages": [
+   11
+  ],
+  "reason": "a second count written over the boxes, crossed out"
+ },
+ {
+  "pdf": "GR2026/0406-huizen/GR2026_N10-1_0406-huizen_SB12.pdf",
+  "pages": [
+   13
+  ],
+  "reason": "digits in the boxes scribbled out; the corrected counts are written beside them"
+ },
+ {
+  "pdf": "GR2026/0439-purmerend/GR2026_Na31-2-B1_0439-purmerend_SB12.pdf",
+  "pages": [
+   14
+  ],
+  "reason": "area starts one box left, on the gray number column, and misses the last digit box"
+ },
+ {
+  "pdf": "GR2026/0439-purmerend/GR2026_Na31-2-B1_0439-purmerend_SB26.pdf",
+  "pages": [
+   16
+  ],
+  "reason": "area starts one box left, on the gray number column, and misses the last digit box"
+ },
+ {
+  "pdf": "GR2026/0439-purmerend/GR2026_Na31-2-B1_0439-purmerend_SB27.pdf",
+  "pages": [
+   16
+  ],
+  "reason": "area starts one box left, on the gray number column, and misses the last digit box"
+ },
+ {
+  "pdf": "GR2026/0439-purmerend/GR2026_Na31-2-B1_0439-purmerend_SB34.pdf",
+  "pages": [
+   16
+  ],
+  "reason": "area starts one box left, on the gray number column, and misses the last digit box"
+ },
+ {
+  "pdf": "GR2026/0439-purmerend/GR2026_Na31-2-B1_0439-purmerend_SB36.pdf",
+  "pages": [
+   18
+  ],
+  "reason": "area starts one box left, on the gray number column, and misses the last digit box"
+ },
+ {
+  "pdf": "GR2026/0935-maastricht/GR2026_Na31-2-B1_0935-maastricht_SB64.pdf",
+  "pages": [
+   5
+  ],
+  "reason": "the A, B and D areas start left of the digit boxes and end a box early"
+ },
+ {
+  "pdf": "GR2026/0228-ede/GR2026_Na31-2-B1_0228-ede_SB842.pdf",
+  "pages": [
+   5
+  ],
+  "reason": "description starts read too far apart to form a column, so the count areas end a box early"
+ },
+ {
+  "pdf": "GR2026/0928-kerkrade/GR2026_N10-1_0928-kerkrade_SB8.pdf",
+  "pages": [
+   7
+  ],
+  "reason": "description starts in two columns, so the count areas end a box early"
+ },
+ {
+  "pdf": "GR2026/0392-haarlem/GR2026_Na31-2-B1_0392-haarlem_SB26.pdf",
+  "pages": [
+   5
+  ],
+  "reason": "white label boxes; OCR takes the handwriting for their labels"
+ },
+ {
+  "pdf": "GR2026/1960-west-betuwe/GR2026_Na31-2-B1_1960-west-betuwe_SB36.pdf",
+  "pages": [
+   5
+  ],
+  "reason": "the paper adds up to its own totals (805 + 101 = 906); the 510b has 807, 102 and 909"
+ },
+ {
+  "pdf": "GR2026/1680-aa-en-hunze/GR2026_Na31-2-B1_1680-aa-en-hunze_SB2.pdf",
+  "pages": [
+   5
+  ],
+  "reason": "the paper adds up to its own totals; the 510b differs"
+ },
+ {
+  "pdf": "GR2026/1680-aa-en-hunze/GR2026_Na31-2-B1_1680-aa-en-hunze_SB8.pdf",
+  "pages": [
+   5
+  ],
+  "reason": "the paper adds up to its own totals (E = 633); the 510b has 632"
+ },
+ {
+  "pdf": "GR2026/1509-oude-ijsselstreek/GR2026_N10-1_1509-oude-ijsselstreek_SB21.pdf",
+  "pages": [
+   8
+  ],
+  "reason": "the paper adds up to its own totals (E = 539); the 510b differs"
+ },
+ {
+  "pdf": "GR2026/1940-de-fryske-marren/GR2026_N10-1_1940-de-fryske-marren_SB30.pdf",
+  "pages": [
+   9
+  ],
+  "reason": "digits in the boxes crossed out; the corrected counts are written beside them"
+ },
+ {
+  "pdf": "GR2026/0479-zaanstad/GR2026_Na31-2-B1_0479-zaanstad_SB601.pdf",
+  "pages": [
+   20
+  ],
+  "reason": "corrected counts written beside three of the boxes"
+ },
+ {
+  "pdf": "GR2026/0171-noordoostpolder/GR2026_N10-1_0171-noordoostpolder_SB12.pdf",
+  "pages": [
+   7
+  ],
+  "reason": "counts written in the \"Oorspronkelijk\" column; the boxes read are the empty \"Gecorrigeerd\" ones"
+ },
+ {
+  "pdf": "GR2026/0770-eersel/GR2026_N10-1_0770-eersel_SB2.pdf",
+  "pages": [
+   8
+  ],
+  "reason": "digits written on and below the bottom line of the boxes"
+ },
+ {
+  "pdf": "GR2026/0855-tilburg/GR2026_Na31-2-B1_0855-tilburg_SB218.pdf",
+  "pages": [
+   6
+  ],
+  "reason": "digits so large they reach into the rows above and below"
  }
 ]

@@ -15,6 +15,7 @@ from pv_ocr.utils.vote_tables import (
     is_blank,
     main_column,
     on_grid,
+    right_column,
     rotate,
     split_merged_rows,
 )
@@ -990,9 +991,11 @@ def test_split_merged_rows_keeps_a_row_of_another_height():
 
 
 def test_columns():
-    """A start read wrong, either way, doesn't move the column."""
-    assert main_column([400, 560, 565, 570], 20) == 565
-    assert main_column([560, 565, 570, 700], 20) == 565
+    """Handwriting read into a description moves its start left, a missed first word right; a box can be measured
+    wrong either way."""
+    assert right_column([400, 560, 565, 570], 20) == 565
+    assert right_column([560, 565, 570, 700], 20) == 565
+    assert right_column([500, 505, 640, 645], 20) == 642
     assert main_column([400, 405, 410, 560], 20) == 405
 
 

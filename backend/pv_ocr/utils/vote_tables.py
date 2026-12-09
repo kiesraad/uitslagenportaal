@@ -795,9 +795,9 @@ class CountFieldDetector:
         found = in_order(unique, fields)
         if not found:
             return []
-        # The descriptions start in one column. Handwriting read into the first word ("lTotaal") moves a start left, a
-        # missed first word ("Totaal") right, so the column is where most start.
-        column = main_column([line.description_left for _, line in found], 0.02 * w)
+        # The descriptions start in one column, or in two where E–H are printed further right. Handwriting read into the
+        # first word ("lTotaal") moves a start left, a missed first word ("Totaal") right.
+        column = right_column([line.description_left for _, line in found], 0.02 * w)
         found = [(field, line._replace(description_left=max(line.description_left, column))) for field, line in found]
 
         centres = [line.top + line.height / 2 for _, line in found]
@@ -989,6 +989,16 @@ def description_field(words: list[str]) -> str | None:
             number = LIST_NUMBER_RE.search(" ".join(words[:4]))
             return f"E.{int(number.group(1).translate(TO_DIGIT))}" if number else None
     return next((field for field, pattern in TOTAL_KEYS if pattern.match(text)), None)
+
+
+def right_column(xs: list[int], tolerance: float) -> int:
+    """Where the rightmost column is that more than one position is in: the median of the positions within `tolerance`
+    of its rightmost one. A position alone right of all others is read wrong."""
+    for right in sorted(xs, reverse=True):
+        column = [x for x in xs if 0 <= right - x < tolerance]
+        if len(column) > 1:
+            return int(np.median(column))
+    return int(np.median(xs))
 
 
 def main_column(xs: list[int], tolerance: float) -> int:

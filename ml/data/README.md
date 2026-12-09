@@ -132,10 +132,12 @@ page whose areas no longer overlap the approved ones by at least 0.8 (intersecti
 docker compose exec ml python -m scripts.check_areas --debug /tmp/check-debug
 ```
 
-`exclusions.json` lists PVs, or `pages` of them, whose paper doesn't match their 510b, each with its `reason`;
+`exclusions.json` lists PVs, or `pages` of them, whose crops don't match their 510b, each with its `reason`;
 `extract_crops` leaves them out. Most are N 10-1 PVs of a stembureau whose result the gemeentelijk stembureau corrected
 or recounted, as its Na 31-1 says in 1.2.1 ("Uitslag gecorrigeerd?") or 1.2.2: the 510b holds the corrected count, the
-N 10-1 the stembureau's own. A misfiled PV or page is fixed in the test data instead.
+N 10-1 the stembureau's own. The `pages` listed are pages whose counts are written beside or across the boxes, whose
+paper adds up but differs from the 510b, or whose areas the detectors place wrongly. A misfiled PV or page is fixed in
+the test data instead.
 
 To check crops by hand, browse them with their labels in [FiftyOne](https://docs.voxel51.com/), filter on model, field,
 label or `blank`, and tag the wrong ones. FiftyOne needs OpenCV 4, so it runs on the host in an environment of its own,

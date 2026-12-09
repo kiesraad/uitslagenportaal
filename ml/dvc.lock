@@ -47,12 +47,12 @@ stages:
       size: 22567
     - path: ../backend/pv_ocr/utils/vote_tables.py
       hash: md5
-      md5: ed116fbf25ffd0b012340de6c720e2c9
-      size: 60580
+      md5: 12f1aea300f0156fa4b9e47a01dc2783
+      size: 61061
     - path: data/exclusions.json
       hash: md5
-      md5: 82b1cb9d29b98821e3188e70bd501c1c
-      size: 10648
+      md5: 64b16a0b7bb0ec0311f2e4385930de5a
+      size: 15121
     - path: data/orientations.json
       hash: md5
       md5: faa75cba96c856a22527979a9720ce43
@@ -80,17 +80,17 @@ stages:
     outs:
     - path: data/crops
       hash: md5
-      md5: 0a09dcf1dfc84c46e6a486b3187062c9.dir
-      size: 2500051562
-      nfiles: 286545
+      md5: 401493a43b8260dfac26732300c43cd6.dir
+      size: 2496791317
+      nfiles: 286251
   split:
     cmd: python -m scripts.split data/crops data/split
     deps:
     - path: data/crops
       hash: md5
-      md5: 0a09dcf1dfc84c46e6a486b3187062c9.dir
-      size: 2500051562
-      nfiles: 286545
+      md5: 401493a43b8260dfac26732300c43cd6.dir
+      size: 2496791317
+      nfiles: 286251
     - path: scripts/split.py
       hash: md5
       md5: 191c18afb9c2c461e0ed23139028d322
@@ -105,8 +105,8 @@ stages:
     outs:
     - path: data/split
       hash: md5
-      md5: 56d3fc58f9112c660e83f13328d5e8ef.dir
-      size: 53124794
+      md5: 091533c913d58d1ef99e575ad3a09c6c.dir
+      size: 53062255
       nfiles: 3
   orientations:
     cmd: python -m scripts.determine_orientations data/testdata data/tocs.json 
