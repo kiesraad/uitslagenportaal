@@ -229,7 +229,7 @@ def page_areas(
 def attached_model(gray: np.ndarray) -> str | None:
     """The model in the footer of a page, if it is one of an original PV attached to a corrigendum."""
     footer = Image.fromarray(gray[int(0.85 * gray.shape[0]) :])
-    models = {pv_model_short_form(code) for code in PvClassifier.find_codes(ocr(footer))}
+    models = {pv_model_short_form(code) for code in PvClassifier.find_model_codes(ocr(footer))}
     return next(iter(models & ATTACHED_MODELS), None)
 
 
