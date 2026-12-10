@@ -357,6 +357,13 @@ commands.
    successful run deletes; delete it yourself to start over, for instance after changing `train_hf` or `train_crnn`
    params.
 
+   To end `train_crnn` or `train_field_detector` early, put a `STOP` file in its checkpoint folder: the run stops
+   after the current epoch and saves its best epoch so far, and `dvc repro` records it as a finished run.
+
+   ```bash
+   touch ml/data/train-checkpoints/field-detector/STOP   # on the instance, from the clone's root
+   ```
+
 8. **Bring the results back** to your clone: `dvc.lock`, `params.yaml` if an experiment changed it, and the
    `metrics.json` of each reader. New files only show in `git diff` once added with `--intent-to-add`. From the root
    of your clone:

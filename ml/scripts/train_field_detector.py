@@ -23,7 +23,7 @@ from torchvision.transforms import v2
 from pv_ocr.utils.field_detector import FIELD_CLASSES, MIN_FIELD_SCORE, FieldDetectionNetwork, page_tensor
 from scripts.augment import SCALE_RANGE, blur_and_add_noise, fade_ink, paper_level, rotate_page
 from scripts.check_areas import MIN_IOU
-from scripts.tracking import discard_stale_checkpoints, set_experiment, set_tags
+from scripts.tracking import discard_stale_checkpoints, set_experiment, set_tags, stop_requested
 from scripts.train_crnn import log_metrics, save_checkpoint
 
 EXPERIMENT = "field-detector-training"
@@ -284,6 +284,8 @@ def train(config: dict, root: Path, output: Path, jobs: int):
                 # Checked first, so a run resumed after its last epoch does not train another.
                 if epoch - progress["best_epoch"] >= config["patience"]:
                     logger.info("%s: no better epoch in %d, stopping", name, config["patience"])
+                    break
+                if stop_requested(CHECKPOINT_ROOT / name):
                     break
                 # Per epoch, so a resumed run draws and augments as an uninterrupted one.
                 torch.manual_seed(config["random-seed"] + epoch)

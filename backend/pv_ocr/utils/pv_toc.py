@@ -223,18 +223,21 @@ def between(lower: int | None, number: int, upper: int | None) -> bool:
 
 
 def infer_run(run: list[TocEntry]) -> None:
-    """Infer list numbers in a run of consecutive list pages, going forward.
-
-    A missing or unfitting number becomes the one number between the lists around it, if exactly one fits. A continued
-    page takes its list's trusted number, or else gives its own to the list. A repeated "Lijst N" counts as a misread.
     """
-    # The trusted number of the list before, of the list a page is in (None when untrusted), the page that opened
-    # that list, and its continued pages seen while the number was untrusted.
+    Infer list numbers in a run of consecutive list pages, going forward.
+
+    A missing or unfitting number is replaced by the number between the neighbouring lists, when only one fits. A
+    continued page takes the number of its list when that is trusted; otherwise the number it names, if that fits, goes
+    to the whole list. A repeated "Lijst N" counts as a misread.
+    """
+    # previous: the trusted number of the last list; current: that of the list being read, or None when untrusted;
+    # owner: the page that opened the current list; pending: its continued pages seen while current was None.
     previous = current = owner = None
     pending: list[TocEntry] = []
     for i, entry in enumerate(run):
         read = entry.list_number
-        # A later page with the same number misread its own, so the next list is the first other number.
+        # The number of the next list. A later list page with this page's number has misread its own,
+        # so skip those and take the first different number.
         later = [
             e.list_number
             for e in run[i + 1 :]
@@ -246,7 +249,7 @@ def infer_run(run: list[TocEntry]) -> None:
                 if read != current:
                     entry.list_number, entry.list_number_inferred = current, True
             elif read is not None and between(previous, read, following):
-                # The page names its list, whose own number is unreadable or untrusted.
+                # The list's opening page has no trusted number, so the whole list takes the one this page names.
                 for page in [owner, *pending] if owner else pending:
                     if page.list_number != read:
                         page.list_number, page.list_number_inferred = read, True
@@ -255,7 +258,7 @@ def infer_run(run: list[TocEntry]) -> None:
                 pending.append(entry)
             continue
         if not (entry.has_list_heading or read):
-            # The page of the section title has no list.
+            # Neither a heading nor a number: the section's title page, not a list.
             continue
 
         fits = read is not None and between(previous, read, following)
@@ -264,7 +267,7 @@ def infer_run(run: list[TocEntry]) -> None:
             number = previous + 1
             entry.list_number, entry.list_number_inferred = number, True
         owner, pending = entry, []
-        # Trusted: not above all later lists, and fitting, inferred or the first.
+        # Trust a number that fits, was inferred or has no trusted list before it, unless it is above every later list.
         trusted = (
             number is not None and number <= max(later, default=number) and (fits or number != read or previous is None)
         )
