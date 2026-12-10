@@ -97,19 +97,24 @@ their footer, are labelled from the first 510b as that N 10 model, or left out w
 leaves a count blank when it did not change, so a blank crop of a corrigendum says nothing about its label. For a
 corrigendum, `changed` says whether the count differs from the `_origineel`. `text` is what a reader should read:
 `""` for a blank crop, else the label, also where 0 is written as a dash, so a reader learns to tell nothing written
-from a written 0. A label can still differ from what is written, where the PV and the 510b disagree: with centrale
-stemopneming (N 10-2) the gemeentelijk stembureau counts the votes again, and the 510b holds its count. A crop covers
+from a written 0. With centrale stemopneming (N 10-2) the stembureau enters nothing in the tally software, so the 510b 
+holds the count of the gemeentelijk stembureau rather than what is written; split leaves N 10-2 out. A crop covers
 its row or field, and a third of its height below it, as many write on the bottom line; part of a neighbouring number
 can show at the top or bottom.
 
 `crops.csv` lists every crop found, but only the ones with `saved` true are on disk, as many would go unused: the
 changed crops of a corrigendum, the written crops of the other models, and a share of their blank ones, `extract_crops.blank`
 in `params.yaml`, chosen by a hash of the path so a rerun saves the same ones. It must leave enough blank crops for
-`split.blank`. The unsaved rows stay in the CSV, as `split` needs them.
+`split.blank`. The unsaved rows stay in the CSV, as `split` needs them. `x`, `y`, `width` and `height` are the area on
+the deskewed page, without the padding a crop adds.
 
 Pages where the fields cannot be placed reliably are skipped, and a PV where many counts that are not 0 come out blank is
 left out: it was matched to the wrong stembureau, or holds pages of another model. A table found only as its header
-row is left out too. All three are logged, and so is a table whose right border was estimated rather than found. Crops
+row is left out too. The detectors don't use the 510b, as they also run where there is none; `extract_crops` then
+checks what they found against it and against the PV's other pages: a candidate table with fewer rows than the list
+has candidates left is left out, as a missed row shifts the candidates below it, and so is a candidate page whose areas
+are over a quarter narrower, or lower or higher, than those on the PV's other candidate pages. All of these are
+logged, and so is a table whose right border was estimated rather than found. Crops
 stop at the "Bijlage voor een experiment met een nieuw stembiljet" (Noordoostpolder), whose layout differs. For a trial
 run on a few PVs, with each page drawn with its areas:
 
@@ -117,6 +122,22 @@ run on a few PVs, with each page drawn with its areas:
 docker compose exec ml python -m scripts.extract_crops data/testdata data/tocs.json data/orientations.json /tmp/crops \
     --glob "GR2026/0059-achtkarspelen/*SB1.pdf" --debug /tmp/debug
 ```
+
+A change to the detectors easily moves areas on pages of another layout. `area-checks.json` holds pages whose areas were
+checked by eye, a few of each layout and the ones a fix was made for; `check_areas` runs `extract` on them and fails a
+page whose areas no longer overlap the approved ones by at least 0.8 (intersection over union), drawing it with
+`--debug`. Run it after every change; `--approve` stores the areas found now for pages checked by eye.
+
+```bash
+docker compose exec ml python -m scripts.check_areas --debug /tmp/check-debug
+```
+
+`exclusions.json` lists PVs, or `pages` of them, whose crops don't match their 510b, each with its `reason`;
+`extract_crops` leaves them out. Most are N 10-1 PVs of a stembureau whose result the gemeentelijk stembureau corrected
+or recounted, as its Na 31-1 says in 1.2.1 ("Uitslag gecorrigeerd?") or 1.2.2: the 510b holds the corrected count, the
+N 10-1 the stembureau's own. The `pages` listed are pages whose counts are written beside or across the boxes, whose
+paper adds up but differs from the 510b, or whose areas the detectors place wrongly. A misfiled PV or page is fixed in
+the test data instead.
 
 To check crops by hand, browse them with their labels in [FiftyOne](https://docs.voxel51.com/), filter on model, field,
 label or `blank`, and tag the wrong ones. FiftyOne needs OpenCV 4, so it runs on the host in an environment of its own,

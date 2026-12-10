@@ -52,6 +52,84 @@ def test_gray_column_detector_finds_a_row_per_printed_candidate_number():
     assert y == pytest.approx(top, abs=2)
 
 
+def test_gray_column_detector_takes_rows_between_numbers_past_a_taller_row_and_faint_numbers():
+    """Row 5 holds a name on two lines; numbers 17, 22 and 24 are printed too faint to find."""
+    page = blank_page()
+    left, top, width = 900, 600, 100
+    heights = [ROW] * 4 + [round(1.4 * ROW)] + [ROW] * 20
+    tops = top + np.cumsum([0, *heights[:-1]])
+    page[top : top + sum(heights), left : left + width] = 180
+    for number, (y, height) in enumerate(zip(tops, heights), 1):
+        write(page, str(number), left + 20, int(y + height / 2 + 15), 176 if number in (17, 22, 24) else 0)
+    page[top : top + sum(heights), left + width + 220 : left + width + 223] = 150
+
+    table = GrayColumnDetector().detect(page).tables[0]
+
+    assert len(table) == 25
+    assert [area[1] for area in table[5::5]] == pytest.approx([tops[5], tops[10], tops[15], tops[20]], abs=10)
+
+
+def test_gray_column_detector_takes_no_rows_from_marks_further_apart_than_a_row():
+    """Specks of a halftone column, four rows apart, with one missed between two of them."""
+    page = blank_page()
+    left, top, width = 900, 600, 100
+    page[top : top + 2100, left : left + width] = 180
+    for y in (700, 1022, 1702, 1954):
+        page[y : y + 15, left + 30 : left + 70] = 0
+
+    assert GrayColumnDetector().rows_from_numbers(page, (left, top, width, 2100)) is None
+
+
+def test_gray_column_detector_takes_the_first_number_above_where_the_column_fades_out():
+    """The light column shows only from the bottom of the first row, leaving number 1 above the band."""
+    page = blank_page()
+    left, top, width, rows = 900, 700, 100, 12
+    page[top + ROW - 4 : top + rows * ROW, left : left + width] = 215
+    for row in range(rows):
+        write(page, str(row + 1), left + 20, top + row * ROW + 60)
+    page[top : top + rows * ROW, left + width + 220 : left + width + 223] = 150
+
+    table = GrayColumnDetector().detect(page).tables[0]
+
+    assert len(table) == rows
+    assert table[0][1] == pytest.approx(top, abs=12)
+    assert table[1][1] == pytest.approx(top + ROW, abs=6)
+
+
+def test_gray_column_detector_measures_a_column_through_the_white_in_its_numbers():
+    """A straight light column whose two-digit numbers, from 10 on, show white between and inside their digits."""
+    page = blank_page()
+    left, top, width, rows = 900, 600, 90, 25
+    page[top : top + rows * ROW, left : left + width] = 215
+    for row in range(9, rows):
+        y = top + row * ROW + 25
+        page[y : y + 35, left + 40 : left + 44] = 250
+        page[y : y + 35, left + 62 : left + 66] = 250
+    detector = GrayColumnDetector()
+
+    band = detector.anchors(page)[0]
+
+    assert band[0] == pytest.approx(left, abs=2)
+    assert band[2] == pytest.approx(width, abs=3)
+    assert detector.skew(page, band) == pytest.approx(0, abs=0.05)
+
+
+def test_gray_column_detector_straightens_a_table_skewed_more_than_a_short_anchor_may_be():
+    """A column of 25 rows, over half the page high, skewed 2.5°."""
+    page = blank_page()
+    left, top, width, rows = 900, 700, 100, 25
+    page[top : top + rows * ROW, left : left + width] = 180
+    for row in range(rows):
+        write(page, str(row + 1), left + 20, top + row * ROW + 60)
+    page[top : top + rows * ROW, left + width + 220 : left + width + 223] = 150
+
+    detection = GrayColumnDetector().detect(rotate(page, 2.5))
+
+    assert detection.estimated == 0
+    assert len(detection.tables[0]) == rows
+    assert detection.tables[0][0][2] == pytest.approx(220, abs=6)
+
+
 def test_gray_column_detector_takes_no_rows_from_runs_too_tall_for_numbers():
     page = blank_page()
     band = (900, 700, 100, 3 * ROW)
@@ -71,6 +149,45 @@ def test_gray_column_detector_takes_rows_from_separator_lines():
     rows = GrayColumnDetector.rows_from_lines(page, 700, 700 + 10 * ROW, 900, 1300)
 
     assert rows == [700 + i * ROW for i in range(11)]
+
+
+def test_gray_column_detector_takes_no_rows_taller_than_a_row_from_lines():
+    """25 rows of which every fifth separator and half of the others are found: the fifths alone would give 5 rows,
+    each taller than a row can be."""
+    page = blank_page()
+    for i in range(1, 25):
+        if i % 5 == 0 or i % 2:
+            page[700 + i * ROW, 900:1300] = 200
+
+    rows = GrayColumnDetector.rows_from_lines(page, 700, 700 + 25 * ROW, 900, 1300)
+
+    assert len(rows) == 26
+
+
+def test_gray_column_detector_keeps_rows_a_line_apart_past_lines_written_across_them():
+    """21 rows a line apart, with short pairs of lines written halfway two rows, which match a row count of 24 about
+    as well as 21."""
+    page = blank_page()
+    for i in range(1, 21):
+        page[700 + i * ROW, 900:1300] = 200
+    for y in (700 + 12 * ROW + 42, 700 + 12 * ROW + 49, 700 + 18 * ROW + 42, 700 + 18 * ROW + 50):
+        page[y, 900:1300] = 200
+
+    rows = GrayColumnDetector.rows_from_lines(page, 700, 700 + 21 * ROW, 900, 1300)
+
+    assert rows == [700 + i * ROW for i in range(22)]
+
+
+def test_gray_column_detector_follows_the_lines_below_taller_rows_at_the_top():
+    """Two rows of 100 and 23 of 84: an even split drifts a third of a row off the lines below them."""
+    page = blank_page()
+    lines = [700, 800, 900] + [900 + i * ROW for i in range(1, 24)]
+    for y in lines[1:-1]:
+        page[y, 900:1300] = 200
+
+    rows = GrayColumnDetector.rows_from_lines(page, lines[0], lines[-1], 900, 1300)
+
+    assert rows == lines
 
 
 def test_gray_column_detector_takes_no_rows_from_lines_that_fit_no_spacing():
@@ -117,6 +234,19 @@ def test_bordered_table_detector_takes_the_last_four_boxes_of_each_table():
     assert detection.estimated == 0
 
 
+def test_bordered_table_detector_starts_the_boxes_after_a_thick_edge_of_the_number_column():
+    """Boxes 120 wide, as Zandvoort prints them, after a number column ending in an edge 31 wide, which is the first
+    box's left line."""
+    page = blank_page()
+    draw_bordered_table(page, [150, 700, 820, 940, 1060, 1180], 600, 20)
+    page[600 : 600 + 20 * ROW, 672:703] = 120
+
+    x, _, w, _ = BorderedTableDetector().detect(page).tables[0][0]
+
+    assert x == pytest.approx(700, abs=4)
+    assert x + w == pytest.approx(1183, abs=3)
+
+
 def test_bordered_table_detector_keeps_a_line_broken_by_handwriting():
     page = blank_page()
     draw_bordered_table(page, [150, 700, 780, 860, 940, 1020, 1100], 600, 25)
@@ -127,6 +257,46 @@ def test_bordered_table_detector_keeps_a_line_broken_by_handwriting():
 
     assert [len(table) for table in tables] == [25]
     assert tables[0][0][0] == pytest.approx(780, abs=2)
+
+
+def test_bordered_table_detector_passes_over_handwriting_along_a_box_line():
+    """A column of ones written against the border reads as a line 20 wide; counted as a box line, the boxes would
+    take in the number column, which is about as wide."""
+    page = blank_page()
+    draw_bordered_table(page, [150, 700, 780, 844, 908, 972, 1036], 600, 25)
+    page[600 : 600 + 25 * ROW, 703:780] = 200
+    page[700 : 700 + 18 * ROW, 990:1010] = 60
+
+    tables = BorderedTableDetector().detect(page).tables
+
+    assert [len(table) for table in tables] == [25]
+    x, _, w, _ = tables[0][0]
+    assert x == pytest.approx(780, abs=2)
+    assert x + w == pytest.approx(1039, abs=2)
+
+
+def test_bordered_table_detector_keeps_box_lines_widened_by_handwriting():
+    """Digits written against box lines widen them to the right, by up to half a box."""
+    page = blank_page()
+    draw_bordered_table(page, [150, 700, 780, 844, 908, 972, 1036], 600, 25)
+    page[600 : 600 + 25 * ROW, 908:939] = 40
+    page[600 : 600 + 25 * ROW, 844:859] = 40
+
+    x, _, w, _ = BorderedTableDetector().detect(page).tables[0][0]
+
+    assert x == pytest.approx(780, abs=2)
+    assert x + w == pytest.approx(1039, abs=2)
+
+
+def test_bordered_table_detector_keeps_digit_boxes_spaced_a_little_unevenly():
+    """Boxes 68, 66, 61 and 75 wide, as a scan can stretch them."""
+    page = blank_page()
+    draw_bordered_table(page, [150, 700, 768, 834, 895, 970], 600, 25)
+
+    x, _, w, _ = BorderedTableDetector().detect(page).tables[0][0]
+
+    assert x == pytest.approx(700, abs=2)
+    assert x + w == pytest.approx(973, abs=2)
 
 
 def test_bordered_table_detector_keeps_a_row_with_a_dash_across_it():
@@ -334,6 +504,32 @@ def test_count_field_detector_ends_the_area_at_the_label_box():
         assert w == pytest.approx(CountFieldDetector.COUNT_WIDTH * WIDTH, abs=10)
 
 
+def test_count_field_detector_keeps_an_off_white_digit_box_out_of_the_gray_label_box():
+    page = blank_page()
+    # The last digit box a scan made off-white, before a gray label box.
+    page[800 : 800 + ROW, 580:640] = 247
+    page[800 : 800 + ROW, 640:740] = 218
+    lines = [("A", Line(820, 40, 760, None))]
+
+    with mock.patch.object(CountFieldDetector, "read_lines", return_value=lines):
+        ((_, (x, _, w, _)),) = CountFieldDetector().detect(page, ["A"])
+
+    assert x + w == pytest.approx(640, abs=10)
+
+
+def test_count_field_detector_ends_the_area_at_a_white_label_box():
+    page = blank_page()
+    # A white label box ruled from 600 to 720, its label at 640, the description further on at 840.
+    for x in (540, 600, 720):
+        page[800 : 800 + ROW, x : x + 3] = 0
+    lines = [("A", Line(820, 40, 840, (640, 30)))]
+
+    with mock.patch.object(CountFieldDetector, "read_lines", return_value=lines):
+        ((_, (x, _, w, _)),) = CountFieldDetector().detect(page, ["A"])
+
+    assert x + w == pytest.approx(600, abs=10)
+
+
 def test_count_field_detector_takes_a_black_box_cut_by_its_label_as_one():
     page = blank_page()
     # A black I box, its white label running across the middle half of its height.
@@ -449,6 +645,25 @@ def test_right_border_passes_a_cap_just_before_the_border():
     assert right == pytest.approx(1212, abs=1)
 
 
+def test_right_border_takes_no_shaded_strip_before_the_border():
+    """A strip shaded 207 from 1160 up to the border at 1210, the cap at 1205 and the window from 1182."""
+    page = page_with_vertical_lines({1210: 172, 1256: 180})
+    page[700:1700, 1160:1208] = 207
+
+    right = GrayColumnDetector.right_border(page, y0=700, y1=1700, x0=1182, cap=1205, x1=1415, box=28, start=1028)
+
+    assert right == pytest.approx(1210, abs=2)
+
+
+def test_right_border_takes_no_next_table_past_a_cap_after_paper():
+    """The window starts past the border at 1211, with paper up to the cap and the next table's left border past it."""
+    page = page_with_vertical_lines({1211: 160, 1256: 150})
+
+    right = GrayColumnDetector.right_border(page, y0=700, y1=1700, x0=1217, cap=1247, x1=1506, box=35, start=1025)
+
+    assert right is None
+
+
 def test_right_border_keeps_to_the_cap_before_a_darker_next_table():
     """The border at 1202 and the next table's darker left border further on than `box`."""
     page = page_with_vertical_lines({1202: 214, 1247: 190})
@@ -456,6 +671,50 @@ def test_right_border_keeps_to_the_cap_before_a_darker_next_table():
     right = GrayColumnDetector.right_border(page, y0=700, y1=1700, x0=1150, cap=1230, x1=1400, box=30)
 
     assert right == pytest.approx(1202, abs=1)
+
+
+def test_right_border_takes_the_last_of_ruled_digit_boxes():
+    """Digit boxes 65 wide from the column at 1000 on, their lines as dark as the border at 1260."""
+    page = page_with_vertical_lines({1065: 150, 1130: 150, 1195: 150, 1260: 152})
+
+    right = GrayColumnDetector.right_border(page, y0=700, y1=1700, x0=1150, cap=1400, x1=1400, box=20, start=1000)
+
+    assert right == pytest.approx(1260, abs=2)
+
+
+def test_right_border_takes_the_fourth_ruled_digit_box_past_the_cap():
+    """The cap, from the next table, falls in the last digit box."""
+    page = page_with_vertical_lines({1065: 150, 1130: 150, 1195: 150, 1260: 152})
+
+    right = GrayColumnDetector.right_border(page, y0=700, y1=1700, x0=1150, cap=1210, x1=1400, box=20, start=1000)
+
+    assert right == pytest.approx(1260, abs=2)
+
+
+def test_right_border_ends_ruled_digit_boxes_after_the_fourth():
+    """A line a box past the fourth digit box, such as the next table's left border, is not the border."""
+    page = page_with_vertical_lines({1065: 150, 1130: 150, 1195: 150, 1260: 152, 1325: 150})
+
+    right = GrayColumnDetector.right_border(page, y0=700, y1=1700, x0=1150, cap=1400, x1=1400, box=20, start=1000)
+
+    assert right == pytest.approx(1260, abs=2)
+
+
+def test_right_border_takes_ruled_digit_boxes_with_one_line_darker():
+    page = page_with_vertical_lines({1065: 180, 1130: 180, 1195: 110, 1260: 180})
+
+    right = GrayColumnDetector.right_border(page, y0=700, y1=1700, x0=1150, cap=1400, x1=1400, box=20, start=1000)
+
+    assert right == pytest.approx(1260, abs=2)
+
+
+def test_right_border_keeps_the_border_before_the_next_tables_as_dark_one():
+    """The border at 1190 and the next table's left border at 1244, without digit boxes before them."""
+    page = page_with_vertical_lines({1190: 150, 1244: 150})
+
+    right = GrayColumnDetector.right_border(page, y0=700, y1=1700, x0=1150, cap=1400, x1=1400, box=20, start=1000)
+
+    assert right == pytest.approx(1190, abs=2)
 
 
 def test_right_border_ignores_a_cap_before_the_search():
@@ -732,8 +991,11 @@ def test_split_merged_rows_keeps_a_row_of_another_height():
 
 
 def test_columns():
-    """Handwriting read into a description moves its start left; a box can be measured wrong either way."""
+    """Handwriting read into a description moves its start left, a missed first word right; a box can be measured
+    wrong either way."""
     assert right_column([400, 560, 565, 570], 20) == 565
+    assert right_column([560, 565, 570, 700], 20) == 565
+    assert right_column([500, 505, 640, 645], 20) == 642
     assert main_column([400, 405, 410, 560], 20) == 405
 
 
@@ -802,11 +1064,25 @@ def test_gray_column_detector_at_a_lower_level_separates_the_column_from_shaded_
     assert detection.estimated == 0
 
 
-def test_gray_column_detector_reports_a_table_without_a_border_at_the_default_level_as_estimated():
-    """Shaded rows reach past the column, so at the default level they widen it and push the window off the border."""
-    page = table_with_shaded_rows(900, 1050)
+@pytest.mark.parametrize("shade", [(900, 1050), (800, 1400)])
+def test_gray_column_detector_measures_the_column_between_shaded_rows_at_the_default_level(shade):
+    """Shaded rows merge with the column at the default level; the rows between them show its edges."""
+    page = table_with_shaded_rows(*shade)
 
-    assert GrayColumnDetector().detect(page).estimated == 1
+    detection = GrayColumnDetector().detect(page)
+
+    assert detection.estimated == 0
+    x, _, w, _ = detection.tables[0][0]
+    assert x == pytest.approx(1000, abs=2)
+    assert x + w == pytest.approx(1220, abs=3)
+
+
+def test_gray_column_detector_measures_the_skew_of_a_column_between_shaded_rows():
+    """The shaded rows start left of the column, so their edge leans otherwise than the column's."""
+    page = rotate(table_with_shaded_rows(800, 1400), 1.5)
+    detector = GrayColumnDetector()
+
+    assert abs(detector.skew(page, detector.anchors(page)[0])) == pytest.approx(1.5, abs=0.15)
 
 
 def two_tables(right_table: int, borders: dict[int, int]) -> np.ndarray:
@@ -821,6 +1097,16 @@ def two_tables(right_table: int, borders: dict[int, int]) -> np.ndarray:
     for x, level in borders.items():
         page[top : top + height, x : x + 3] = level
     return page
+
+
+def test_gray_column_detector_passes_over_a_patch_of_shading_in_a_vote_area():
+    """A patch one row high in the left table's vote area, which is as wide as a column and left of the right one."""
+    page = two_tables(1700, {970: 150, 2020: 150})
+    page[900:976, 800:890] = 180
+
+    tables = GrayColumnDetector().detect(page).tables
+
+    assert [table[0][0] for table in tables] == [750, 1800]
 
 
 def left_table_right(detection) -> int:

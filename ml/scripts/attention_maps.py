@@ -10,8 +10,8 @@ import torch
 from dvc import api
 from matplotlib.figure import Figure
 from PIL import Image
-from pv_ocr.readers.crnn import CRNN, beam_search_digits, frame_counts, normalise_crop, pad_to_batch
 
+from pv_ocr.readers.crnn import CRNN, beam_search_digits, frame_counts, normalise_crop, pad_to_batch
 from scripts.tracking import set_experiment
 
 EXPERIMENT = "number-reader-training"

@@ -1,0 +1,3 @@
+extend = "../backend/pyproject.toml"
+# `scripts` and the backend apps the scripts import are first-party.
+src = [".", "../backend"]

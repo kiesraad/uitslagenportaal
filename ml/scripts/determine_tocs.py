@@ -4,6 +4,7 @@ import logging
 from pathlib import Path
 
 from dvc import api
+
 from mainsite.utils.utils import parallel_map
 from pv_ocr.management.commands.classify_pvs import collect_pdfs
 from pv_ocr.management.commands.determine_pv_toc import pdf_model
@@ -47,8 +48,9 @@ def main():
     pdfs = collect_pdfs([root], "**/*.pdf")
 
     with parallel_map(params["jobs"]) as run:
+        # The later stages read the entries; the version is for the database.
         tocs = {
-            pdf.relative_to(root).as_posix(): toc.to_json() if toc else None
+            pdf.relative_to(root).as_posix(): toc.to_json()["entries"] if toc else None
             for pdf, toc in zip(pdfs, run(determine_toc, pdfs))
         }
 

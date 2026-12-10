@@ -9,25 +9,25 @@ stages:
       size: 39177
     - path: ../backend/pv_ocr/utils/pv_toc.py
       hash: md5
-      md5: 215d439de8b5d2e616bccd98fb5604cf
-      size: 22390
+      md5: 80f86979362e9f8b2843ad94ec210845
+      size: 22567
     - path: data/testdata
       hash: md5
-      md5: 55509b6ffed6856b7bce7cac0db4fa89.dir
-      size: 9105350681
+      md5: 23a80ab03482280600fa5664a17da167.dir
+      size: 9105289502
       nfiles: 3938
     - path: scripts/determine_tocs.py
       hash: md5
-      md5: d958b98960acd0ef8357cd2aafefb5f4
-      size: 1772
+      md5: afea9072bf5bc7d4472b92be200b6fcb
+      size: 1862
     outs:
     - path: data/tocs.json
       hash: md5
-      md5: 8c099f4ee81b7162585149fb863edbce
-      size: 4005029
+      md5: d19602b14f7a8a22600875ad000a4c22
+      size: 4005031
   extract_crops:
     cmd: python -m scripts.extract_crops data/testdata data/tocs.json 
-      data/orientations.json data/crops
+      data/orientations.json data/crops --exclusions data/exclusions.json
     deps:
     - path: ../backend/pv_ocr/utils/ocr.py
       hash: md5
@@ -43,29 +43,33 @@ stages:
       size: 39177
     - path: ../backend/pv_ocr/utils/pv_toc.py
       hash: md5
-      md5: 215d439de8b5d2e616bccd98fb5604cf
-      size: 22390
+      md5: 80f86979362e9f8b2843ad94ec210845
+      size: 22567
     - path: ../backend/pv_ocr/utils/vote_tables.py
       hash: md5
-      md5: 2439d3567ea6e9f360ac3415b3917b41
-      size: 49069
+      md5: 12f1aea300f0156fa4b9e47a01dc2783
+      size: 61061
+    - path: data/exclusions.json
+      hash: md5
+      md5: 64b16a0b7bb0ec0311f2e4385930de5a
+      size: 15121
     - path: data/orientations.json
       hash: md5
-      md5: b25881a4a05c94652a558c08592e4564
-      size: 581932
+      md5: faa75cba96c856a22527979a9720ce43
+      size: 581912
     - path: data/testdata
       hash: md5
-      md5: 55509b6ffed6856b7bce7cac0db4fa89.dir
-      size: 9105350681
+      md5: 23a80ab03482280600fa5664a17da167.dir
+      size: 9105289502
       nfiles: 3938
     - path: data/tocs.json
       hash: md5
-      md5: 8c099f4ee81b7162585149fb863edbce
-      size: 4005029
+      md5: d19602b14f7a8a22600875ad000a4c22
+      size: 4005031
     - path: scripts/extract_crops.py
       hash: md5
-      md5: 811f19b8440967d36a5b96ae8e46a922
-      size: 19376
+      md5: 17ae7e7ee98616a3dc6683ee8953bc7d
+      size: 24003
     - path: scripts/ocr_models.py
       hash: md5
       md5: be8398a71b27a57d238fd2ad7bb05419
@@ -76,21 +80,21 @@ stages:
     outs:
     - path: data/crops
       hash: md5
-      md5: 2069afe3da720ce0cf01c3f60e4dbf01.dir
-      size: 2442968776
-      nfiles: 282922
+      md5: 401493a43b8260dfac26732300c43cd6.dir
+      size: 2496791317
+      nfiles: 286251
   split:
     cmd: python -m scripts.split data/crops data/split
     deps:
     - path: data/crops
       hash: md5
-      md5: 2069afe3da720ce0cf01c3f60e4dbf01.dir
-      size: 2442968776
-      nfiles: 282922
+      md5: 401493a43b8260dfac26732300c43cd6.dir
+      size: 2496791317
+      nfiles: 286251
     - path: scripts/split.py
       hash: md5
-      md5: e42aaa72e6f5f0261ab248f16a50d908
-      size: 5736
+      md5: 191c18afb9c2c461e0ed23139028d322
+      size: 6405
     params:
       params.yaml:
         split.blank: 0.05
@@ -101,8 +105,8 @@ stages:
     outs:
     - path: data/split
       hash: md5
-      md5: 4cdc4e99fadfe3e8aa0bd0fef77a6a0b.dir
-      size: 44245502
+      md5: 091533c913d58d1ef99e575ad3a09c6c.dir
+      size: 53062255
       nfiles: 3
   orientations:
     cmd: python -m scripts.determine_orientations data/testdata data/tocs.json 
@@ -118,16 +122,16 @@ stages:
       size: 1742
     - path: data/testdata
       hash: md5
-      md5: 55509b6ffed6856b7bce7cac0db4fa89.dir
-      size: 9105350681
+      md5: 23a80ab03482280600fa5664a17da167.dir
+      size: 9105289502
       nfiles: 3938
     - path: data/tocs.json
       hash: md5
-      md5: 8c099f4ee81b7162585149fb863edbce
-      size: 4005029
+      md5: d19602b14f7a8a22600875ad000a4c22
+      size: 4005031
     - path: scripts/determine_orientations.py
       hash: md5
-      md5: 154bb2d26ab14d0ce0ca359a3d6df499
+      md5: ee2de84e59cb7e37ceeab531469bca2a
       size: 3098
     - path: scripts/ocr_models.py
       hash: md5
@@ -136,8 +140,8 @@ stages:
     outs:
     - path: data/orientations.json
       hash: md5
-      md5: b25881a4a05c94652a558c08592e4564
-      size: 581932
+      md5: faa75cba96c856a22527979a9720ce43
+      size: 581912
   evaluate_readers@trocr-base:
     cmd: python -m scripts.evaluate data/split/test.csv data/crops 
       data/evaluation/trocr-base --reader trocr-base
