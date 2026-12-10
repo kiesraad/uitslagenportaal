@@ -97,6 +97,21 @@ CSV_FIELDS = [
     "height",
 ]
 """`x`…`height` are the area on the deskewed page, without the padding a saved crop adds."""
+PAGE_CSV_FIELDS = [
+    "pdf",
+    "page",
+    "model",
+    "content",
+    "areas",
+    "past_list",
+    "missed",
+    "rotation",
+    "estimated",
+    "left_out",
+]
+"""Each vote page detection ran on. `past_list` are rows found past the list's last candidate, and `missed` the fields
+in tables left out as short or counts not found: fields on the page without an area in `crops.csv`. `rotation` is the
+degrees `rotate` turned the upright page by to deskew it. `left_out` is why the page has no crops, if so."""
 
 
 def get_args():
@@ -166,6 +181,23 @@ def count_fields(content: PageContent, counts: dict[str, int]) -> list[str]:
         case PageContent.DIFFERENCES:
             return ["I", "J"]
     return []
+
+
+class Extraction(NamedTuple):
+    rows: list[dict]  # a CSV row per number
+    pages: list[dict]  # a page CSV row per vote page
+
+
+class PageAreas(NamedTuple):
+    """The areas found on a page."""
+
+    page: np.ndarray  # deskewed
+    areas: list[tuple[str, Box]]
+    tables: int  # candidate tables
+    rotation: float  # degrees the upright page was turned by to deskew it
+    estimated: int  # tables whose right border was estimated
+    past_list: int  # rows found past the list's last candidate
+    missed: int  # counts not found
 
 
 class Placement(NamedTuple):
@@ -260,11 +292,8 @@ def pick_detection(found: list[Placement]) -> Placement:
     return max(fuller, key=lambda placement: placement.rows, default=best)
 
 
-def page_areas(
-    gray: np.ndarray, entry: dict, tables_before: int, counts: dict, model: str
-) -> tuple[np.ndarray, list[tuple[str, Box]], int]:
-    """The deskewed page, the field and area of each number on it, and the number of candidate tables; no areas when
-    the page doesn't match."""
+def page_areas(gray: np.ndarray, entry: dict, tables_before: int, counts: dict, model: str) -> PageAreas:
+    """The field and area of each number on the page; no areas when the page doesn't match."""
     content = PageContent(entry["content"])
     if content in LIST_CONTENTS:
         found = []
@@ -274,11 +303,20 @@ def page_areas(
                 found.append(Placement(detector, detection, *result))
         if not found:
             logger.info("Page %s: two tables in one column", entry["page"])
-            return gray, [], 0
+            return PageAreas(gray, [], 0, 0.0, 0, 0, 0)
         best = pick_detection(found)
-        if best.detection.estimated:
-            logger.info("Page %s: right border estimated for %d table(s)", entry["page"], best.detection.estimated)
-        return best.detection.page, best.areas, best.tables
+        detection = best.detection
+        if detection.estimated:
+            logger.info("Page %s: right border estimated for %d table(s)", entry["page"], detection.estimated)
+        return PageAreas(
+            detection.page,
+            best.areas,
+            best.tables,
+            detection.rotation,
+            detection.estimated,
+            best.rows - len(best.areas),
+            0,
+        )
 
     fields = count_fields(content, counts)
     areas = COUNT_DETECTOR.detect(gray, fields, originals=model in PRINTED_ORIGINALS_MODELS)
@@ -287,7 +325,7 @@ def page_areas(
         areas = []
     if len(areas) < len(fields):
         logger.info("Page %s: counts %s not found", entry["page"], sorted(set(fields) - {field for field, _ in areas}))
-    return gray, areas, 0
+    return PageAreas(gray, areas, 0, 0.0, 0, 0, len(fields) - len(areas))
 
 
 def attached_model(gray: np.ndarray) -> str | None:
@@ -329,8 +367,9 @@ def extract(
     output: Path,
     debug: Path | None,
     blank_share: float,
-) -> list[dict]:
-    """Return the rows for the CSV of each number on the vote pages of the PDF; write the saved crops.
+) -> Extraction:
+    """Return the rows for the CSV of each number on the vote pages of the PDF, and of each vote page; write the
+    saved crops.
 
     `excluded_pages` are left out by reason, after detection, so a list continued on them keeps its table count."""
     relative = pdf.relative_to(root).as_posix()
@@ -345,12 +384,12 @@ def extract(
         metadata = PdfReader(pdf).metadata or {}
         model = metadata.get(PDF_METADATA_KEYS["model"])
         if model not in OCR_MODELS or not toc:
-            return []
+            return Extraction([], [])
         stembureau = metadata[PDF_METADATA_KEYS["stembureau"]]
         emls = sorted(pdf.parent.glob("*.eml.xml"), key=eml_version)
         if not emls:
             logger.warning("%s: no 510b", relative)
-            return []
+            return Extraction([], [])
         corrigendum = model in CORRIGENDUM_MODELS
         eml = emls[-1] if corrigendum else emls[0]
         counts = read_counts(eml, stembureau)
@@ -358,9 +397,9 @@ def extract(
         original = read_counts(emls[0], stembureau) if corrigendum and len(emls) > 1 else None
         if counts is None:
             logger.warning("%s: stembureau %s not in %s", relative, stembureau, eml.name)
-            return []
+            return Extraction([], [])
 
-        rows, crops, skipped, list_tables = [], [], [], {}
+        rows, pages, crops, skipped, list_tables = [], {}, [], [], {}
         # The model of an original PV attached to the corrigendum, from its first page on.
         attached = None
         crop_dir = output / pdf.relative_to(root).with_suffix("")
@@ -402,17 +441,34 @@ def extract(
                     and f"L{list_number}-{tables_before * CANDIDATES_PER_TABLE + 1}" not in page_counts
                 ):
                     tables_before = 0
-                gray, areas, tables = page_areas(gray, entry, tables_before, page_counts, page_model)
+                gray, areas, tables, rotation, estimated, past_list, missed = page_areas(
+                    gray, entry, tables_before, page_counts, page_model
+                )
                 if list_number:
                     list_tables[list_number] = tables_before + tables
+                page = pages[entry["page"]] = {
+                    "pdf": relative,
+                    "page": entry["page"],
+                    "model": page_model,
+                    "content": entry["content"],
+                    "areas": len(areas),
+                    "past_list": past_list,
+                    "missed": missed,
+                    "rotation": round(rotation, 3),
+                    "estimated": estimated,
+                    "left_out": "" if areas else "no areas found",
+                }
                 if not areas:
                     skipped.append(entry["page"])
                     continue
                 if content in LIST_CONTENTS and (short := short_tables(areas, list_number, page_counts)):
                     for table, reason in short.items():
                         logger.info("Page %s: %s in table %d of the list, left out", entry["page"], reason, table + 1)
-                    areas = [(field, area) for field, area in areas if candidate_table(field) not in short]
+                    kept = [(field, area) for field, area in areas if candidate_table(field) not in short]
+                    page["areas"], page["missed"] = len(kept), len(areas) - len(kept)
+                    areas = kept
                     if not areas:
+                        page["left_out"] = "short tables"
                         skipped.append(entry["page"])
                         continue
                 if debug:
@@ -444,6 +500,8 @@ def extract(
         if off := off_size_pages(rows) | (excluded_pages or {}):
             for page, reason in sorted(off.items()):
                 logger.info("Page %s: %s, left out", page, reason)
+                if page in pages:
+                    pages[page]["left_out"] = reason
             skipped += sorted(off)
             rows = [row for row in rows if row["page"] not in off]
             kept = {row["path"] for row in rows}
@@ -453,20 +511,21 @@ def extract(
         nonzero = [row for row in rows if row["label"] and row["model"] not in CORRIGENDUM_MODELS]
         if len(nonzero) >= 10 and sum(row["blank"] for row in nonzero) > MAX_BLANK_SHARE * len(nonzero):
             logger.warning("%s: too many blank counts that are not 0, left out", relative)
-            return []
+            return Extraction([], [page | {"left_out": "too many blank counts"} for page in pages.values()])
         crop_dir.mkdir(parents=True, exist_ok=True)
         for path, crop in crops:
             cv2.imwrite(str(path), crop)
         logger.info("%s: %d crops, %d saved, pages skipped: %s", relative, len(rows), len(crops), skipped or "none")
-        return rows
+        return Extraction(rows, list(pages.values()))
     except Exception as exc:  # noqa: BLE001
         logger.error("%s: %s", relative, exc)
-        return []
+        return Extraction([], [])
 
 
 def main():
     """Crop each handwritten number on the vote pages of the OCR models in `dir` into `output`, with `crops.csv`
-    listing each crop and its value in the 510b; only the crops `saved` marks are written."""
+    listing each crop and its value in the 510b, and `pages.csv` each vote page; only the crops `saved` marks are
+    written."""
     params = api.params_show()
     args = get_args()
     root, output = Path(args.dir), Path(args.output)
@@ -498,11 +557,17 @@ def main():
                 for pdf in pdfs
             ],
         )
-        with (output / "crops.csv").open("w", newline="") as file:
-            writer = csv.DictWriter(file, CSV_FIELDS)
-            writer.writeheader()
-            for rows in found:
-                writer.writerows(rows)
+        with (
+            (output / "crops.csv").open("w", newline="") as crops_file,
+            (output / "pages.csv").open("w", newline="") as pages_file,
+        ):
+            crops_writer = csv.DictWriter(crops_file, CSV_FIELDS)
+            pages_writer = csv.DictWriter(pages_file, PAGE_CSV_FIELDS)
+            crops_writer.writeheader()
+            pages_writer.writeheader()
+            for rows, pages in found:
+                crops_writer.writerows(rows)
+                pages_writer.writerows(pages)
 
 
 if __name__ == "__main__":

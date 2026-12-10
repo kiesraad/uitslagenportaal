@@ -47,8 +47,8 @@ stages:
       size: 22567
     - path: ../backend/pv_ocr/utils/vote_tables.py
       hash: md5
-      md5: 12f1aea300f0156fa4b9e47a01dc2783
-      size: 61061
+      md5: 33acd4467e88332f05f746d1ef018eab
+      size: 61206
     - path: data/exclusions.json
       hash: md5
       md5: 64b16a0b7bb0ec0311f2e4385930de5a
@@ -68,8 +68,8 @@ stages:
       size: 4005031
     - path: scripts/extract_crops.py
       hash: md5
-      md5: 17ae7e7ee98616a3dc6683ee8953bc7d
-      size: 24003
+      md5: 29d27cc47ee72d48efa3799780c27cc2
+      size: 26643
     - path: scripts/ocr_models.py
       hash: md5
       md5: be8398a71b27a57d238fd2ad7bb05419
@@ -80,17 +80,17 @@ stages:
     outs:
     - path: data/crops
       hash: md5
-      md5: 401493a43b8260dfac26732300c43cd6.dir
-      size: 2496791317
-      nfiles: 286251
+      md5: bf6eea875519266b6184258c6cb7fa31.dir
+      size: 2499950857
+      nfiles: 286252
   split:
     cmd: python -m scripts.split data/crops data/split
     deps:
     - path: data/crops
       hash: md5
-      md5: 401493a43b8260dfac26732300c43cd6.dir
-      size: 2496791317
-      nfiles: 286251
+      md5: bf6eea875519266b6184258c6cb7fa31.dir
+      size: 2499950857
+      nfiles: 286252
     - path: scripts/split.py
       hash: md5
       md5: 191c18afb9c2c461e0ed23139028d322
@@ -1021,3 +1021,57 @@ stages:
       hash: md5
       md5: 49c996c325541b0c81663f43d1eaa371
       size: 1331
+  field_labels:
+    cmd: python -m scripts.field_labels data/testdata data/orientations.json 
+      data/crops data/split data/field-labels --hand-labels 
+      data/area-labels.json --checks data/area-checks.json
+    deps:
+    - path: ../backend/pv_ocr/utils/vote_tables.py
+      hash: md5
+      md5: 33acd4467e88332f05f746d1ef018eab
+      size: 61206
+    - path: data/area-checks.json
+      hash: md5
+      md5: 5733e366ef10e55918b7e337b0795c3a
+      size: 93334
+    - path: data/area-labels.json
+      hash: md5
+      md5: 8d59cf8d9465c04ad0b63eef1c6d8f35
+      size: 1053554
+    - path: data/crops
+      hash: md5
+      md5: bf6eea875519266b6184258c6cb7fa31.dir
+      size: 2499950857
+      nfiles: 286252
+    - path: data/orientations.json
+      hash: md5
+      md5: faa75cba96c856a22527979a9720ce43
+      size: 581912
+    - path: data/split
+      hash: md5
+      md5: 091533c913d58d1ef99e575ad3a09c6c.dir
+      size: 53062255
+      nfiles: 3
+    - path: data/testdata
+      hash: md5
+      md5: 23a80ab03482280600fa5664a17da167.dir
+      size: 9105289502
+      nfiles: 3938
+    - path: scripts/field_labels.py
+      hash: md5
+      md5: e0d7c350e920f93e0a37245474ea3d91
+      size: 15278
+    - path: scripts/label_checks.py
+      hash: md5
+      md5: b2d0e628ea208a0ff3ecd37b0525ce04
+      size: 5918
+    params:
+      params.yaml:
+        field_labels:
+          long-side: 1333
+    outs:
+    - path: data/field-labels
+      hash: md5
+      md5: d1f1b7baa9d205a67b9de5c0d036dab0.dir
+      size: 4397539430
+      nfiles: 28642

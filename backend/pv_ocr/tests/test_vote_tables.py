@@ -125,6 +125,7 @@ def test_gray_column_detector_straightens_a_table_skewed_more_than_a_short_ancho
 
     detection = GrayColumnDetector().detect(rotate(page, 2.5))
 
+    assert detection.rotation == pytest.approx(-2.5, abs=0.05)
     assert detection.estimated == 0
     assert len(detection.tables[0]) == rows
     assert detection.tables[0][0][2] == pytest.approx(220, abs=6)

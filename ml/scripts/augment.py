@@ -1,4 +1,5 @@
-"""Augmentations of the CRNN's training crops, on the grayscale crop at its own resolution, before `normalise_crop`.
+"""Augmentations of the CRNN's training crops, on the grayscale crop at its own resolution, before `normalise_crop`,
+and of the field detector's training pages.
 
 Ruled lines and borders are not drawn: nearly every crop has real ones, and the crop-box jitter and the rotation vary
 their position and tilt."""
@@ -30,6 +31,9 @@ SCALE_RANGE = (0.85, 1.15)
 FADE_CHANCE = 0.3
 FADE_GAMMA_RANGE = (0.4, 1.0)
 """Below 1, the ink turns fainter."""
+PAGE_ROTATION_CHANCE = 0.5
+MAX_PAGE_ROTATION_DEGREES = 3
+"""About the skew of a scan; the field detector is given pages before they are deskewed."""
 
 
 def paper_level(image: np.ndarray) -> int:
@@ -109,6 +113,20 @@ def blur_and_add_noise(image: np.ndarray, rng: np.random.Generator) -> np.ndarra
     image = cv2.GaussianBlur(image, (0, 0), rng.uniform(0.1, 1.0))
     noise = rng.normal(0, rng.uniform(0, 8), image.shape)
     return np.clip(image + noise, 0, 255).astype(np.uint8)
+
+
+def rotate_page(gray: np.ndarray, boxes: np.ndarray, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+    """`gray` rotated about its centre at PAGE_ROTATION_CHANCE, with each `(x0, y0, x1, y1)` box moved with its centre
+    but kept at its size: an area is the field, not the hull of its turned corners."""
+    if rng.random() >= PAGE_ROTATION_CHANCE:
+        return gray, boxes
+    height, width = gray.shape
+    degrees = rng.uniform(-MAX_PAGE_ROTATION_DEGREES, MAX_PAGE_ROTATION_DEGREES)
+    matrix = cv2.getRotationMatrix2D((width / 2, height / 2), degrees, 1.0)
+    gray = cv2.warpAffine(gray, matrix, (width, height), flags=cv2.INTER_LINEAR, borderValue=paper_level(gray))
+    centres = (boxes[:, :2] + boxes[:, 2:]) / 2 @ matrix[:, :2].T + matrix[:, 2]
+    half = (boxes[:, 2:] - boxes[:, :2]) / 2
+    return gray, np.hstack([centres - half, centres + half])
 
 
 def augment(image: np.ndarray, other: np.ndarray, rng: np.random.Generator) -> np.ndarray:

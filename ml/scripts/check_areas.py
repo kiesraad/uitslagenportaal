@@ -77,7 +77,7 @@ def main():
             [orientations.get(pdf) for pdf in pdfs],
         )
         found = {}
-        for rows in found_rows:
+        for rows, _ in found_rows:
             for row in rows:
                 areas = found.setdefault(f"{row['pdf']}#{row['page']}", {})
                 areas[row["field"]] = [row["x"], row["y"], row["width"], row["height"]]

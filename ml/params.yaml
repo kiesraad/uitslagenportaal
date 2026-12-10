@@ -49,6 +49,27 @@ train_crnn:
       height-pooling: attention
     crnn-flatten:
       height-pooling: flatten
+# The pages the field detector is trained on, each scaled to `long-side` pixels.
+field_labels:
+  long-side: 1333
+# Training the field detector from scratch on the train pages of `field_labels`, picking the epoch by the F1 of the
+# areas it places on the validate pages, at the IoU `check_areas` asks.
+train_field_detector:
+  epochs: 24
+  # Epochs without a better validation F1 before training stops; as many as `epochs`, so the schedule runs to its end.
+  patience: 24
+  learning-rate: 5.0e-4
+  weight-decay: 0.05
+  warmup-ratio: 0.05
+  batch-size: 8
+  gradient-clip: 10.0
+  ema-decay: 0.999
+  # How much more often a page drawn by hand is drawn than one the detectors placed, of a layout as common. The hand
+  # pages are corrections of common layouts; raise it for layouts drawn by hand because the detectors miss them.
+  hand-weight: 1.0
+  # Validate pages sampled to pick the epoch; null for all.
+  validate-pages: 1000
+  random-seed: 0
 # The validate crops the attention maps of `crnn-attention` are drawn from, and how many of the correct and of the
 # misread ones are rendered.
 attention_maps:
