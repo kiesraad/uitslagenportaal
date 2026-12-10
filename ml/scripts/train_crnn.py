@@ -28,7 +28,7 @@ from pv_ocr.readers.crnn import (
 )
 from scripts.augment import AUGMENT_CHANCE, augment
 from scripts.ocr_models import OCR_MODELS
-from scripts.tracking import discard_stale_checkpoints, set_experiment, set_tags, split_md5
+from scripts.tracking import discard_stale_checkpoints, set_experiment, set_tags, split_md5, stop_requested
 
 EXPERIMENT = "number-reader-training"
 CHECKPOINT_ROOT = Path("data/train-checkpoints")
@@ -299,6 +299,8 @@ def train(config: dict, name: str, split: Path, crops: Path, output: Path, jobs:
                 # Checked first, so a run resumed after its last epoch does not train another.
                 if epoch - progress["best_epoch"] >= config["patience"]:
                     logger.info("%s: no better epoch in %d, stopping", name, config["patience"])
+                    break
+                if stop_requested(CHECKPOINT_ROOT / name):
                     break
                 # Per epoch, so a resumed run draws and augments as an uninterrupted one.
                 torch.manual_seed(config["random-seed"] + epoch)
