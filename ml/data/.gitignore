@@ -5,3 +5,6 @@
 /orientations.json
 /models
 /train-checkpoints
+/field-labels
+/field-label-checks
+/tagged-pages.json

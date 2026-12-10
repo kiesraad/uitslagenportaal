@@ -171,6 +171,7 @@ class Detection(NamedTuple):
     page: np.ndarray  # deskewed
     tables: list[list[Box]]  # vote areas, as columns top to bottom, left to right
     estimated: int  # tables whose right border was estimated rather than found
+    rotation: float = 0.0  # degrees `rotate` turned the upright page by to deskew it
 
 
 class VoteAreaDetector(ABC):
@@ -184,8 +185,9 @@ class VoteAreaDetector(ABC):
         tallest = max(anchors, key=lambda anchor: anchor[3])
         skew = self.skew(gray, tallest)
         max_skew = MAX_TALL_ANCHOR_SKEW if tallest[3] >= TALL_ANCHOR_SHARE * gray.shape[0] else MAX_SKEW
-        if 0.05 < abs(skew) <= max_skew:
-            gray = rotate(gray, -skew)
+        rotation = -skew if 0.05 < abs(skew) <= max_skew else 0.0
+        if rotation:
+            gray = rotate(gray, rotation)
             anchors = self.anchors(gray)
         # A row taller than any candidate row means rows were missed from there on; the rows above it keep their
         # numbers, those below would get the wrong ones.
@@ -203,7 +205,7 @@ class VoteAreaDetector(ABC):
             if table := table[: tall[0]] if tall else table:
                 tables.append(table)
                 estimated += guessed
-        return Detection(gray, tables, estimated)
+        return Detection(gray, tables, estimated, rotation)
 
     @abstractmethod
     def anchors(self, gray: np.ndarray) -> list[Box]:

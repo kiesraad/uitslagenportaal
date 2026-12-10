@@ -51,6 +51,40 @@ stages:
     - split.random-seed
     outs:
     - data/split
+  # The labels come from the areas `extract_crops` places with the rule-based detectors. Once `extract_crops` uses the
+  # trained field detector instead, freeze this stage (`frozen: true`): otherwise the detector would be trained on its
+  # own output, and every retrain would change the labels it is trained on.
+  field_labels:
+    cmd: >-
+      python -m scripts.field_labels data/testdata data/orientations.json data/crops data/split data/field-labels
+      --hand-labels data/area-labels.json --checks data/area-checks.json
+    deps:
+    - data/testdata
+    - data/orientations.json
+    - data/crops
+    - data/split
+    - data/area-labels.json
+    - data/area-checks.json
+    - scripts/field_labels.py
+    - scripts/label_checks.py
+    - ../backend/pv_ocr/utils/vote_tables.py
+    params:
+    - field_labels
+    outs:
+    - data/field-labels
+  train_field_detector:
+    cmd: python -m scripts.train_field_detector data/field-labels data/models/field-detector
+    deps:
+    - data/field-labels
+    - scripts/train_field_detector.py
+    - scripts/augment.py
+    - scripts/tracking.py
+    - ../backend/pv_ocr/utils/field_detector.py
+    params:
+    - train_field_detector
+    - field_labels.long-side
+    outs:
+    - data/models/field-detector
   # The stages below read data/crops but depend on data/split only: its md5 column changes with each crop it
   # lists, and checking the crops for every stage would make `dvc status` slow.
   # Frozen, as the CRNN is the model worked on: `repro` skips it and `pull` still fetches its model.

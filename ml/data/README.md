@@ -108,6 +108,14 @@ in `params.yaml`, chosen by a hash of the path so a rerun saves the same ones. I
 `split.blank`. The unsaved rows stay in the CSV, as `split` needs them. `x`, `y`, `width` and `height` are the area on
 the deskewed page, without the padding a crop adds.
 
+`pages.csv` lists each vote page detection ran on, so a field detector can be trained on whole pages:
+- `areas`: the crops it has in `crops.csv`.
+- `past_list`: rows found past the list's last candidate, which have no crop.
+- `missed`: fields without an area: rows in tables left out as short, or counts not found.
+- `rotation`: the degrees the upright page was turned by to deskew it (0 on count pages, which are not deskewed).
+- `estimated`: tables whose right border was estimated rather than found.
+- `left_out`: why the page has no crops, if so.
+
 Pages where the fields cannot be placed reliably are skipped, and a PV where many counts that are not 0 come out blank is
 left out: it was matched to the wrong stembureau, or holds pages of another model. A table found only as its header
 row is left out too. The detectors don't use the 510b, as they also run where there is none; `extract_crops` then
@@ -167,6 +175,53 @@ uv run ml/scripts/browse_crops.py --view n10-2-check --model N10-2 --content vot
 uv run ml/scripts/browse_crops.py --view n10-2-check
 uv run ml/scripts/browse_crops.py --view test-check --split test --written --take 500
 ```
+
+## field-labels
+
+The `field_labels` stage writes the pages the field detector is trained on to `field-labels/`, with `labels.json`
+listing each page and its areas:
+- **Pages:** every vote page with an area for every field the 510b has on it (`missed` 0 and not left out in
+  `pages.csv`). Each is written deskewed as `extract_crops` placed its areas, scaled to `field_labels.long-side`.
+- **Areas:** the rule-based detectors' areas, until a page is corrected by hand. A count area reaches 12% of the page
+  width left of its label box, as `CountFieldDetector` places it; many templates have no digit boxes to go by. Count
+  areas that overlap are cut at the middle, and on Na 14-2 Bijlage 1 each starts where most on its page do, past the
+  printed original. Rows without an area are `ignored`,
+  and training paints them over, so they are not learnt as background: the rows past the list's last candidate, and
+  on a count page every gap of more than half a row between two areas, such as E.16 to E.25 where a template prints
+  25 lists. Such a gap mostly holds a "+ tel op" line or a checkbox, which is no loss.
+- **Splits:** the split of each gemeente in `split`, so the field detector is held out on the same gemeenten as the
+  CRNN. The pages `check_areas` checks are marked `checked`, and training leaves them out.
+
+The count alone doesn't catch an area placed wrongly where the count is right, such as a table started a row high.
+`field_labels` checks each page the detectors placed (`label_checks.py`) and marks it `doubtful`, with why:
+- **List pages:** within each table, an area starting or ending off its column, of another height than the others,
+  or a step to the next row off the table's pitch, such as a last row that takes in the subtotal; a candidate below a
+  later one; an overlap.
+- **Count pages:** an area ending off the label boxes of its run of rows, of another height or width than the others,
+  or overlapping the next.
+
+Training leaves the doubtful pages out. Some are right, such as a row printed higher for a name on two lines; that
+costs a page, not a wrong label. `check_field_labels` draws contact sheets of them, many to an image, to look through
+quickly, and lists them in `doubtful.csv` by sheet and place:
+
+```bash
+docker compose exec ml python -m scripts.check_field_labels      # to data/field-label-checks
+```
+
+Browse the pages in FiftyOne to find wrong areas, and tag them, as with the crops:
+
+```bash
+uv run ml/scripts/browse_field_labels.py                         # http://localhost:5151
+uv run ml/scripts/browse_field_labels.py --view borders --estimated --take 200
+uv run ml/scripts/browse_field_labels.py --view doubtful --doubtful
+uv run ml/scripts/browse_field_labels.py --view hand --hand            # the pages of area-labels.json
+uv run ml/scripts/browse_field_labels.py --export-tags tagged-pages.json
+```
+
+`--export-tags` writes the tagged pages as `area-labels.json` takes them: the areas in the pixels of the page
+`extract_crops` rendered, turned by its `rotation`, with each field named. Correct the areas there and add the pages
+to `area-labels.json`; a page in it replaces what the detectors placed on it. A page drawn from scratch gives its model
+and content, and leaves out `rotation` when it is drawn upright.
 
 ## split
 
