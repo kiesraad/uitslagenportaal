@@ -7,7 +7,14 @@ from django.conf import settings
 from django.core.management.base import BaseCommand
 
 from mainsite.utils.utils import parallel_map
-from pv_ocr.utils.pv_classifier import BASES, MODELS, ClassificationResult, PvClassificationException, PvClassifier
+from pv_ocr.utils.pv_classifier import (
+    BASES,
+    MODELS,
+    STEMBUREAU_MODELS,
+    ClassificationResult,
+    PvClassificationException,
+    PvClassifier,
+)
 
 PVS = settings.BASE_DIR / ".data" / "PVs"
 
@@ -76,8 +83,9 @@ class Command(BaseCommand):
         # Rows are printed as each file is done, so the columns have fixed widths and the file name goes last.
         # "model" is the verdict; "code" and "title" show what OCR found on the page.
         # "storage name" is what the PV would be stored as, from what it says alone; "from" tells where its election
-        # was read: the header, elsewhere in the PDF, or the file name.
-        row = "{:<18} {:<10} {:<8} {:<17} {:<48} {:<6} {:<10} {:<9} {:<7} {:>6}  {}"
+        # was read: the header, elsewhere in the PDF, or the file name. "stembureau" is the number and where it was
+        # read: text, section, page2 or name.
+        row = "{:<18} {:<10} {:<8} {:<17} {:<48} {:<6} {:<14} {:<9} {:<7} {:>6}  {}"
         header = row.format(
             "model",
             "basis",
@@ -94,7 +102,7 @@ class Command(BaseCommand):
         self.stdout.write(header)
         self.stdout.write("-" * len(header))
 
-        models, bases, elections = Counter(), Counter(), Counter()
+        models, bases, elections, stembureaus = Counter(), Counter(), Counter(), Counter()
         with parallel_map(options["jobs"]) as run:
             outcomes = run(classify_timed, pdfs)
             result: ClassificationResult
@@ -130,7 +138,7 @@ class Command(BaseCommand):
                         "/".join(result.titles),
                         name or "-",
                         election.found_in,
-                        result.region.stembureau,
+                        " ".join(filter(None, [result.region.stembureau, result.region.stembureau_found_in])),
                         result.region.kieskring,
                         result.found_by,
                         f"{seconds:.1f}s",
@@ -141,6 +149,9 @@ class Command(BaseCommand):
                     self.stdout.write("    " + " ".join(result.text.split())[:300])
                 models[model] += 1
                 bases[result.matched_on] += 1
+                # A stembureau model without a stembureau counts as "-", so the PVs to check by hand show.
+                if result.model in STEMBUREAU_MODELS:
+                    stembureaus[result.region.stembureau_found_in or "-"] += 1
                 elections[" ".join(filter(None, [election.id or "-", election.found_in, election.authority]))] += 1
 
         summary = "{:>5}  {:<18} {}"
@@ -157,3 +168,7 @@ class Command(BaseCommand):
         self.stdout.write(summary.format("count", "election", ""))
         for election, count in sorted(elections.items()):
             self.stdout.write(summary.format(count, election, ""))
+        self.stdout.write("")
+        self.stdout.write(summary.format("count", "stembureau", ""))
+        for source, count in sorted(stembureaus.items()):
+            self.stdout.write(summary.format(count, source, ""))
