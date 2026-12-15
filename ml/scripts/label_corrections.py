@@ -145,7 +145,7 @@ def fitted_tops(
     `width`, and the pitch fitted: the pitch factor and shift of all rows that put most tops on a strong vertical
     gradient of the strip's row-mean grey level."""
     inset = round(LINE_STRIP_INSET_SHARE * width)
-    strip = gray[:, max(round(x) + inset, 0): max(round(x + width) - inset, 0)]
+    strip = gray[:, max(round(x) + inset, 0) : max(round(x + width) - inset, 0)]
     if strip.size == 0:
         return [start + i * pitch for i in range(count)], pitch
     gradient = np.abs(np.convolve(strip.mean(axis=1), [1, 0, -1], mode="same"))
@@ -199,7 +199,7 @@ def cell_contrast(gray: np.ndarray, box: Box, beside: str) -> float:
     reach = round(CELL_WIDTH_SHARE * w)
     start, end = (x - reach, x - CELL_GAP_PIXELS) if beside == "left" else (x + w + CELL_GAP_PIXELS, x + w + reach)
     top, bottom = (y + round(share * h) for share in CELL_HEIGHT_BAND)
-    band = gray[max(top, 0): max(bottom, 0), max(start, 0): max(end, 0)]
+    band = gray[max(top, 0) : max(bottom, 0), max(start, 0) : max(end, 0)]
     if band.size == 0:
         return 0.0
     low, high = np.percentile(band, (5, 95))
@@ -443,7 +443,7 @@ def right_border(gray: np.ndarray, rows: list[Box], expected: float, width: floa
     first = max(round(expected - MAX_EDGE_SHIFT_SHARE * width), 1)
     last = min(round(expected + MAX_EDGE_SHIFT_SHARE * width), gray.shape[1] - 2)
     top, bottom = min(y for _, y, _, _ in rows), max(y + h for _, y, _, h in rows)
-    band = gray[max(top, 0): bottom, first - 1: last + 2]
+    band = gray[max(top, 0) : bottom, first - 1 : last + 2]
     if band.shape[0] == 0 or band.shape[1] < 3:
         return round(expected)
     columns = band.mean(axis=0)
@@ -479,7 +479,7 @@ def cell_border(profile: np.ndarray, first: int, last: int, reach: int) -> int |
     is MIN_CELL_STEP brighter than even the brightest of the `reach` columns from it on. `profile` is bright over the
     rows, so a handwritten digit touching the cell leaves paper in it and is no cell."""
     for x in range(max(first, reach), min(last, len(profile) - reach)):
-        if np.median(profile[x - reach: x]) - profile[x: x + reach].max() >= MIN_CELL_STEP:
+        if np.median(profile[x - reach : x]) - profile[x : x + reach].max() >= MIN_CELL_STEP:
             return x
     return None
 
@@ -492,7 +492,7 @@ def border_shifts(gray: np.ndarray, areas: list[tuple[str, Box]]) -> list[int]:
     reach, limit = round(CELL_REACH_SHARE * width), round(MAX_BORDER_SHIFT_SHARE * width)
     shifts = []
     for _, (x, y, w, h) in areas:
-        profile = np.percentile(gray[y + h // 4: y + h - h // 4], BRIGHT_ROW_PERCENTILE, axis=0).astype(np.float32)
+        profile = np.percentile(gray[y + h // 4 : y + h - h // 4], BRIGHT_ROW_PERCENTILE, axis=0).astype(np.float32)
         border = cell_border(profile, x + w - limit, x + w + limit, reach)
         shifts.append(None if border is None else border - (x + w))
     found = [shift for shift in shifts if shift is not None]
@@ -508,7 +508,7 @@ def line_contrast(gray: np.ndarray, y: int, h: int, first: int, last: int) -> np
     the columns LINE_GAP_PIXELS to LINE_MARGIN_PIXELS pixels to either side: a thin grid line stands out, a handwritten
     stroke hardly."""
     margin = LINE_MARGIN_PIXELS
-    column = gray[y + h // 8: y + h - h // 8, first - margin: last + margin + 1].mean(axis=0)
+    column = gray[y + h // 8 : y + h - h // 8, first - margin : last + margin + 1].mean(axis=0)
     around = sum(np.roll(column, side * k) for k in range(LINE_GAP_PIXELS, margin + 1) for side in (-1, 1)) / (
         2 * (margin - LINE_GAP_PIXELS + 1)
     )
@@ -561,7 +561,7 @@ def digit_boxes(
     if min(rights) - reach < LINE_MARGIN_PIXELS:
         return None
     at = reach - counts[1] * width
-    extra = [c[at - offset: at + offset + 1].max() for c in line_contrasts(gray, areas, rights, reach)]
+    extra = [c[at - offset : at + offset + 1].max() for c in line_contrasts(gray, areas, rights, reach)]
     if min(extra) >= MIN_LINE_CONTRAST:
         return counts[1], width
     return (counts[0], width) if np.median(extra) < MAX_ABSENT_LINE_CONTRAST else None
@@ -590,7 +590,7 @@ def total_on_black_box(gray: np.ndarray, areas: list[tuple[str, Box]]) -> list[t
     half the row, up or down. An `E` with no black box of about its height beside it stays."""
     fitted = []
     for field, (x, y, w, h) in areas:
-        strip = gray[:, x + w + CELL_GAP_PIXELS: x + w + CELL_GAP_PIXELS + LABEL_STRIP_PIXELS]
+        strip = gray[:, x + w + CELL_GAP_PIXELS : x + w + CELL_GAP_PIXELS + LABEL_STRIP_PIXELS]
         if field == "E" and strip.size:
             candidates = [
                 (top, bottom)

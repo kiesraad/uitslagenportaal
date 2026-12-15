@@ -246,10 +246,10 @@ def border_darkness(page: np.ndarray, box: Box) -> tuple[float, float]:
     """How much of the middle of the box's height is ink in the darkest pixel column near its left and right side."""
     x, y, w, h = box
     margin = round(h * (1 - BORDER_HEIGHT_SHARE) / 2)
-    rows = page[max(y + margin, 0): max(y + h - margin, 0)]
+    rows = page[max(y + margin, 0) : max(y + h - margin, 0)]
     shares = []
     for side in (x, x + w):
-        strip = rows[:, max(side - BORDER_REACH_PIXELS, 0): side + BORDER_REACH_PIXELS + 1]
+        strip = rows[:, max(side - BORDER_REACH_PIXELS, 0) : side + BORDER_REACH_PIXELS + 1]
         shares.append(float((strip < MAX_INK_LEVEL).mean(axis=0).max()) if strip.size else 0.0)
     return shares[0], shares[1]
 
@@ -333,7 +333,7 @@ def extend_table(page: np.ndarray, rows: list[Box], last: RowMatch, reference: R
     if candidate_number(last.field) == table_end(candidate_number(last.field)):
         return []
     first = candidate_number(last.field) + 1
-    return accepted_rows(page, rows[last.row + 1:], range(first, table_end(first) + 1), rows[last.row][1], reference)
+    return accepted_rows(page, rows[last.row + 1 :], range(first, table_end(first) + 1), rows[last.row][1], reference)
 
 
 def table_beside(
