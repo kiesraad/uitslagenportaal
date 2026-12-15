@@ -66,7 +66,9 @@ stages:
     - data/area-labels.json
     - data/area-checks.json
     - scripts/field_labels.py
+    - scripts/label_corrections.py
     - scripts/label_checks.py
+    - scripts/extract_crops.py
     - ../backend/pv_ocr/utils/vote_tables.py
     params:
     - field_labels

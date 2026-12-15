@@ -185,10 +185,23 @@ listing each page and its areas:
 - **Areas:** the rule-based detectors' areas, until a page is corrected by hand. A count area reaches 12% of the page
   width left of its label box, as `CountFieldDetector` places it; many templates have no digit boxes to go by. Count
   areas that overlap are cut at the middle, and on Na 14-2 Bijlage 1 each starts where most on its page do, past the
-  printed original. Rows without an area are `ignored`,
-  and training paints them over, so they are not learnt as background: the rows past the list's last candidate, and
-  on a count page every gap of more than half a row between two areas, such as E.16 to E.25 where a template prints
-  25 lists. Such a gap mostly holds a "+ tel op" line or a checkbox, which is no loss.
+  printed original. On a list page the rows past the list's last candidate are labelled as the next candidates where
+  the detectors find them like the labelled rows: at their pitch, with printed borders, and a whole table beside a
+  full one level with it. The rows of a table below its last area are labelled too, up to its 25th, and so is a whole
+  table past the list that has no area, where their candidate number is printed, found by contrast in the cell left of
+  the boxes; its position comes from the median offset and width of that column on at least two other pages of the
+  same gemeente and model that have it labelled, without failures or drawn by hand, and a pitch from the detectors or
+  the page's own rows is needed. Rows past the list whose number is not printed are dropped. `past_list` counts the
+  rows the detectors found and numbered past the list; every row labelled this way counts off it, so rows that are
+  labelled are not ignored, and a table the detectors placed or the template has, left without labels, is always
+  ignored. A later table the detectors made over 5% wider than the first is cut at its right border. On a votes-cast
+  page the `E.<list>` rows between the last one in the 510b and `E` are labelled where their `E.<list>` is printed.
+  Added rows are placed at the pitch fitted to the row lines; on a count page, which is not deskewed, they follow the
+  skew of their column, and on a list page they take its median x. Rows without an area are `ignored`, and training
+  paints them over, so they are not learnt as background: the remaining rows past the list's last candidate, down to
+  the printed height (the rows of the longest table, 25 when the page has only one) where a detector stops short of
+  it; and on a count page every gap of more than half a row between two areas, such as C. Such a gap mostly holds a "+
+  tel op" line or a checkbox, which is no loss.
 - **Splits:** the split of each gemeente in `split`, so the field detector is held out on the same gemeenten as the
   CRNN. The pages `check_areas` checks are marked `checked`, and training leaves them out.
 
@@ -221,7 +234,8 @@ uv run ml/scripts/browse_field_labels.py --export-tags tagged-pages.json
 `--export-tags` writes the tagged pages as `area-labels.json` takes them: the areas in the pixels of the page
 `extract_crops` rendered, turned by its `rotation`, with each field named. Correct the areas there and add the pages
 to `area-labels.json`; a page in it replaces what the detectors placed on it. A page drawn from scratch gives its model
-and content, and leaves out `rotation` when it is drawn upright.
+and content, and leaves out `rotation` when it is drawn upright. Its `past_list` rows are labelled where the detectors
+find them and ignored otherwise; `"label_past_list": false` ignores them all, for rows printed without a number.
 
 ## split
 

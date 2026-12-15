@@ -300,7 +300,8 @@ def train(config: dict, name: str, split: Path, crops: Path, output: Path, jobs:
                 if epoch - progress["best_epoch"] >= config["patience"]:
                     logger.info("%s: no better epoch in %d, stopping", name, config["patience"])
                     break
-                if stop_requested(CHECKPOINT_ROOT / name):
+                # Not before the first epoch, which leaves no best one to save.
+                if progress["epoch"] and stop_requested(CHECKPOINT_ROOT / name):
                     break
                 # Per epoch, so a resumed run draws and augments as an uninterrupted one.
                 torch.manual_seed(config["random-seed"] + epoch)

@@ -53,7 +53,7 @@ train_crnn:
 field_labels:
   long-side: 1333
 # Training the field detector from scratch on the train pages of `field_labels`, picking the epoch by the F1 of the
-# areas it places on the validate pages, at the IoU `check_areas` asks.
+# areas it places on the validate pages, at an IoU of 0.8 (`MIN_FIELD_IOU`).
 train_field_detector:
   epochs: 24
   # Epochs without a better validation F1 before training stops; as many as `epochs`, so the schedule runs to its end.

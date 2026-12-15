@@ -3,9 +3,11 @@ import csv
 import json
 import logging
 from collections import defaultdict
+from collections.abc import Sequence
 from functools import partial
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
+from typing import NamedTuple
 
 import cv2
 import numpy as np
@@ -15,9 +17,27 @@ from mainsite.utils.utils import parallel_map
 from pv_ocr.utils.ocr import open_pdf, pdf_file, render_page
 from pv_ocr.utils.orientation import turn, upright
 from pv_ocr.utils.pv_toc import LIST_CONTENTS, PageContent
-from pv_ocr.utils.vote_tables import Box, rotate
-from scripts.extract_crops import CANDIDATES_PER_TABLE, PRINTED_ORIGINALS_MODELS, candidate_table
+from pv_ocr.utils.vote_tables import Box, Detection, rotate
+from scripts.extract_crops import (
+    CANDIDATE_DETECTORS,
+    CANDIDATES_PER_TABLE,
+    PRINTED_ORIGINALS_MODELS,
+    candidate_table,
+)
 from scripts.label_checks import page_failures
+from scripts.label_corrections import (
+    TableTemplates,
+    candidate_number,
+    corrected_areas,
+    empty_table_boxes,
+    labels_past_list,
+    median_contrast,
+    own_pitch,
+    table_end,
+    table_templates,
+    tables_of,
+    template_key,
+)
 from scripts.split import SPLITS
 
 logger = logging.getLogger(__name__)
@@ -65,44 +85,338 @@ MIN_UNLABELLED_GAP_SHARE = 0.5
 """How high a gap between two count areas must be, as a share of their median height, to hold rows without a label."""
 
 
-def ignored_areas(page: dict, areas: list[tuple[str, Box]], width: int, height: int) -> list[Box]:
+def ignored_areas(
+    page: dict,
+    areas: list[tuple[str, Box]],
+    width: int,
+    height: int,
+    added: Sequence[tuple[str, Box]] = (),
+    pitch: float | None = None,
+    empty_tables: Sequence[Box] = (),
+) -> list[Box]:
     """Where the page has rows without an area, which training must not take for background."""
     if PageContent(page["content"]) in LIST_CONTENTS:
-        return rows_past_list(page, areas, width, height)
+        return rows_past_list(page, areas, width, height, added, pitch) + list(empty_tables)
     return gaps_between_counts(areas)
 
 
 def row_pitch(areas: list[tuple[str, Box]]) -> float:
     """The step from one candidate's row to the next on a list page, which its tables share; the areas of a short
     table are often off the printed rows' height."""
-    tables = defaultdict(list)
-    for field, (_, y, _, h) in areas:
-        tables[candidate_table(field)].append((int(field.split("-")[1]), y, h))
-    steps = [
-        (next_y - y) / (next_candidate - candidate)
-        for rows in tables.values()
-        for (candidate, y, _), (next_candidate, next_y, _) in pairwise(sorted(rows))
-    ]
-    return float(np.median(steps)) if steps else float(np.median([h for _, (_, _, _, h) in areas]))
+    return own_pitch(areas) or float(np.median([h for _, (_, _, _, h) in areas]))
 
 
-def rows_past_list(page: dict, areas: list[tuple[str, Box]], width: int, height: int) -> list[Box]:
-    """The rows past the list's last candidate: below the last table down to where its rows end, and right of it when
-    a whole table past the list is left. The subtotal and total boxes below the tables stay background."""
-    if page["past_list"] == "0":
+def rows_past_list(
+    page: dict,
+    areas: list[tuple[str, Box]],
+    width: int,
+    height: int,
+    added: Sequence[tuple[str, Box]] = (),
+    pitch: float | None = None,
+) -> list[Box]:
+    """The rows past the list's last candidate that have no area: below the last table, and right of it when a whole
+    table past the list is left. `areas` include the labelled rows past the list, `added`, which count off the page's
+    `past_list` rows. `pitch` is the detector's step between rows, `row_pitch` of the areas without it.
+
+    The last table is the rightmost. Where the detector stopped short of the other tables' height, it is ignored down
+    to the printed height, as `past_list` does not count the rows it did not find: that of the longest table, or the
+    25 rows of a full table when the page has no other. The subtotal and total boxes below the tables stay
+    background."""
+    # A page drawn by hand without areas is not a vote page.
+    if not areas:
         return []
-    last = max(candidate_table(field) for field, _ in areas)
-    table = [box for field, box in areas if candidate_table(field) == last]
+    past_list = int(page["past_list"]) - len(added)
+    tables = {index: [box for _, box in rows] for index, rows in tables_of(areas).items()}
+    last = max(tables, key=lambda index: min(x for x, _, _, _ in tables[index]))
+    table = tables[last]
+    longest = max(len(rows) for rows in tables.values())
+    printed = min(CANDIDATES_PER_TABLE, longest) if len(tables) > 1 else CANDIDATES_PER_TABLE
+    # A page without rows past the list has none the detectors stopped short of; its fills stop where printing does.
+    stopped_short = (
+        int(page["past_list"]) > 0
+        and len(table) < printed
+        and any(candidate_table(field) == last for field, _ in added)
+    )
+    if past_list <= 0 and not stopped_short:
+        return []
     left = min(x for x, _, _, _ in table)
     right = max(x + w for x, _, w, _ in table)
     top = min(y for _, y, _, _ in table)
     bottom = max(y + h for _, y, _, h in table)
-    row = row_pitch(areas)
-    rows_below = min(int(page["past_list"]), CANDIDATES_PER_TABLE - len(table))
+    row = pitch or row_pitch(areas)
+    rows_below = printed - len(table) if stopped_short else min(past_list, CANDIDATES_PER_TABLE - len(table))
     ignored = [(left, bottom, right - left, min(round(rows_below * row), height - bottom))] if rows_below else []
-    if int(page["past_list"]) > rows_below:
+    if past_list > rows_below:
         ignored.append((right, top, width - right, min(round(CANDIDATES_PER_TABLE * row), height - top)))
     return ignored
+
+
+MATCH_TOLERANCE_SHARE = 0.3
+"""How far a detector row's corner may lie from a labelled area's, as a share of the median labelled height."""
+MIN_MATCHED_SHARE = 0.5
+"""The share of the labelled areas a detection must match to be taken for the page's own."""
+MAX_ROTATION_DIFFERENCE_DEGREES = 0.02
+"""How far a detection's rotation may differ from the page's for their frames to count as the same."""
+MAX_COLUMN_DEVIATION_SHARE = 0.03
+"""How far a row's left side and width may deviate from its table's, as a share of the width."""
+MAX_HEIGHT_DEVIATION_SHARE = 0.25
+"""How far a row's height may deviate from the median labelled height, as a share of it."""
+MAX_LAST_ROW_SHARE = 1.15
+"""How much higher than the others in its table the last row of a full table may be before it is cut back."""
+MAX_TOP_DEVIATION_SHARE = 0.25
+"""How far a row's top may lie from one pitch below the previous row's, as a share of the pitch."""
+MAX_BESIDE_WIDTH_DEVIATION_SHARE = 0.1
+"""How far the width of a table beside another may deviate from the other's, as a share of it; templates differ a few
+percent between their columns."""
+MAX_TABLE_TOP_DEVIATION_SHARE = 0.5
+"""How far a table's top may lie from that of the table beside it, as a share of the pitch."""
+MIN_BORDER_SHARE = 0.5
+"""How dark a row's side borders must be, as a share of the labelled rows' median, for it to hold printed boxes."""
+BORDER_REACH_PIXELS = 3
+"""How many pixels either side of a row's left or right side its border is looked for."""
+BORDER_HEIGHT_SHARE = 0.8
+"""The share of a row's height, around its middle, measured along its borders."""
+MIN_REFERENCE_DARKNESS = 0.1
+"""How dark the labelled rows' borders must be for a row's borders to be compared with them."""
+MAX_INK_LEVEL = 128
+"""Pixels below this grey level count as ink."""
+
+
+class RowMatch(NamedTuple):
+    """A labelled area and the detector row at its position: the index of the detector's table and of the row in it."""
+
+    field: str
+    box: Box
+    table: int
+    row: int
+
+
+class RowReference(NamedTuple):
+    """What the rows of a table are compared with, taken from its labelled rows."""
+
+    left: float
+    width: float
+    height: float
+    pitch: float
+    borders: tuple[float, float]
+    offset: tuple[int, int, int, int]
+    """Labelled area minus detector row, added to the rows taken."""
+
+
+def matching_rows(areas: list[tuple[str, Box]], tables: list[list[Box]]) -> list[RowMatch]:
+    """The labelled areas that have a detector row at their position, with the row's table and index in it."""
+    tolerance = MATCH_TOLERANCE_SHARE * float(np.median([h for _, (_, _, _, h) in areas]))
+    matches = []
+    for field, box in areas:
+        candidates = [
+            (abs(x - box[0]) + abs(y - box[1]), table, row)
+            for table, rows in enumerate(tables)
+            for row, (x, y, _, _) in enumerate(rows)
+            if abs(x - box[0]) <= tolerance and abs(y - box[1]) <= tolerance
+        ]
+        if candidates:
+            _, table, row = min(candidates)
+            matches.append(RowMatch(field, box, table, row))
+    return matches
+
+
+def best_detection(
+    areas: list[tuple[str, Box]], detections: list[Detection], rotation: float, source: str
+) -> tuple[Detection, list[RowMatch]] | None:
+    """The detection whose rows match the most labelled areas, none when none matches half of them. Areas the detectors
+    placed are in the frame of the detection with the page's rotation, so only that is taken; areas drawn by hand may
+    be drawn without the rotation, so for them the best of the others is the fallback."""
+
+    def in_frame(detection: Detection) -> bool:
+        return abs(detection.rotation - rotation) <= MAX_ROTATION_DIFFERENCE_DEGREES
+
+    scored = [(detection, matching_rows(areas, detection.tables)) for detection in detections]
+    scored = [
+        (detection, matches)
+        for detection, matches in scored
+        if len(matches) >= MIN_MATCHED_SHARE * len(areas) and (source == "hand" or in_frame(detection))
+    ]
+    return max(scored, key=lambda pair: (in_frame(pair[0]), len(pair[1])), default=None)
+
+
+def table_pitch(tables: list[list[Box]]) -> float | None:
+    """The median step between the tops of consecutive rows in the tables; None without two rows in one."""
+    steps = [b[1] - a[1] for rows in tables for a, b in pairwise(rows)]
+    return float(np.median(steps)) if steps else None
+
+
+def border_darkness(page: np.ndarray, box: Box) -> tuple[float, float]:
+    """How much of the middle of the box's height is ink in the darkest pixel column near its left and right side."""
+    x, y, w, h = box
+    margin = round(h * (1 - BORDER_HEIGHT_SHARE) / 2)
+    rows = page[max(y + margin, 0): max(y + h - margin, 0)]
+    shares = []
+    for side in (x, x + w):
+        strip = rows[:, max(side - BORDER_REACH_PIXELS, 0): side + BORDER_REACH_PIXELS + 1]
+        shares.append(float((strip < MAX_INK_LEVEL).mean(axis=0).max()) if strip.size else 0.0)
+    return shares[0], shares[1]
+
+
+def median_darkness(page: np.ndarray, rows: list[Box]) -> tuple[float, float]:
+    """The median `border_darkness` of the left and of the right side of the rows."""
+    darkness = [border_darkness(page, row) for row in rows]
+    return float(np.median([d[0] for d in darkness])), float(np.median([d[1] for d in darkness]))
+
+
+def in_column(box: Box, reference: RowReference) -> bool:
+    return (
+        abs(box[0] - reference.left) <= MAX_COLUMN_DEVIATION_SHARE * reference.width
+        and abs(box[2] - reference.width) <= MAX_COLUMN_DEVIATION_SHARE * reference.width
+    )
+
+
+def has_height(height: float, number: int, reference: RowReference) -> bool:
+    if abs(height - reference.height) <= MAX_HEIGHT_DEVIATION_SHARE * reference.height:
+        return True
+    # A 25th row has no row line under it, so the detector may run it down to the subtotal.
+    return number % CANDIDATES_PER_TABLE == 0 and height > reference.height
+
+
+def at_pitch(top: int, previous_top: int | None, reference: RowReference) -> bool:
+    return (
+        previous_top is None or abs(top - previous_top - reference.pitch) <= MAX_TOP_DEVIATION_SHARE * reference.pitch
+    )
+
+
+def has_borders(page: np.ndarray, box: Box, reference: RowReference) -> bool:
+    # Faint boxes, which some scans lose, do not tell a row from a gap: a reference that light is not compared with.
+    return all(
+        wanted < MIN_REFERENCE_DARKNESS or darkness >= MIN_BORDER_SHARE * wanted
+        for darkness, wanted in zip(border_darkness(page, box), reference.borders)
+    )
+
+
+def accepted_rows(
+    page: np.ndarray, rows: list[Box], numbers: range, previous_top: int | None, reference: RowReference
+) -> list[tuple[int, Box]]:
+    """The rows, by candidate number and moved by the reference's offset, up to the first that is not like the labelled
+    rows: not in their column, of another height, off the pitch from the row before it (unchecked without one), or
+    without printed borders. A 25th row that is much higher is cut to the labelled height."""
+    accepted = []
+    for row, number in zip(rows, numbers):
+        moved = tuple(int(value + shift) for value, shift in zip(row, reference.offset))
+        if not (
+            in_column(row, reference)
+            and has_height(moved[3], number, reference)
+            and at_pitch(row[1], previous_top, reference)
+            and has_borders(page, row, reference)
+        ):
+            break
+        if number % CANDIDATES_PER_TABLE == 0 and moved[3] > MAX_LAST_ROW_SHARE * reference.height:
+            moved = (*moved[:3], round(reference.height))
+        accepted.append((number, moved))
+        previous_top = row[1]
+    return accepted
+
+
+def table_reference(
+    page: np.ndarray, rows: list[Box], matches: list[RowMatch], height: float, pitch: float
+) -> RowReference:
+    """The reference of a table from the detector rows its labelled areas match."""
+    matched = [rows[match.row] for match in matches]
+    offset = tuple(round(float(np.median([match.box[i] - rows[match.row][i] for match in matches]))) for i in range(4))
+    return RowReference(
+        float(np.median([row[0] for row in matched])),
+        float(np.median([row[2] for row in matched])),
+        height,
+        pitch,
+        median_darkness(page, matched),
+        offset,
+    )
+
+
+def extend_table(page: np.ndarray, rows: list[Box], last: RowMatch, reference: RowReference) -> list[tuple[int, Box]]:
+    """The rows below the table's last labelled one that are like its labelled rows, up to its 25th."""
+    # Below a 25th row is the subtotal, not the next table.
+    if candidate_number(last.field) == table_end(candidate_number(last.field)):
+        return []
+    first = candidate_number(last.field) + 1
+    return accepted_rows(page, rows[last.row + 1:], range(first, table_end(first) + 1), rows[last.row][1], reference)
+
+
+def table_beside(
+    page: np.ndarray, rows: list[Box], left_rows: list[Box], first: int, reference: RowReference
+) -> list[tuple[int, Box]]:
+    """The rows of a whole table past the list, beside the full table on its left: it starts level with that table, and
+    its rows are like that table's labelled rows, only its left side and width, within limits, are its own."""
+    left, width = (float(np.median([row[i] for row in rows])) for i in (0, 2))
+    if (
+        abs(rows[0][1] - left_rows[0][1]) > MAX_TABLE_TOP_DEVIATION_SHARE * reference.pitch
+        or abs(width - reference.width) > MAX_BESIDE_WIDTH_DEVIATION_SHARE * reference.width
+    ):
+        return []
+    own = reference._replace(left=left, width=width)
+    return accepted_rows(page, rows, range(first, table_end(first) + 1), None, own)
+
+
+def nearest_table_on_left(tables: list[list[Box]], candidates: list[int], rows: list[Box]) -> int | None:
+    """Of the candidate tables, the one nearest to the left of the rows."""
+    left_of = [table for table in candidates if tables[table][0][0] + tables[table][0][2] / 2 < rows[0][0]]
+    return max(left_of, key=lambda table: tables[table][0][0], default=None)
+
+
+def table_box(rows: list[Box]) -> Box:
+    """The box around the rows of a table."""
+    left, top = min(x for x, _, _, _ in rows), min(y for _, y, _, _ in rows)
+    return left, top, max(x + w for x, _, w, _ in rows) - left, max(y + h for _, y, _, h in rows) - top
+
+
+def rows_past_list_labels(
+    areas: list[tuple[str, Box]], page: np.ndarray, tables: list[list[Box]], matches: list[RowMatch]
+) -> tuple[list[tuple[str, Box]], float | None, list[Box]]:
+    """The areas of rows past the list's last candidate that the detector finds like the labelled rows, its pitch, and
+    the boxes of the tables it places level with the labelled ones that have no labelled row.
+
+    Each matched table is extended downwards, and a whole table past the list is taken beside a table that ends at its
+    25th row. Rows the list has no candidate for get the numbers that follow; those of candidates left unlabelled are
+    not taken."""
+    pitch = table_pitch(tables)
+    if pitch is None or not matches:
+        return [], pitch, []
+    list_name = areas[0][0].rsplit("-", 1)[0]
+    height = float(np.median([h for _, (_, _, _, h) in areas]))
+    highest = max(candidate_number(field) for field, _ in areas)
+    taken = []
+    references, ends = {}, {}  # by detector table; the last candidate it has, labelled or taken
+    for table in sorted({match.table for match in matches}):
+        table_matches = [match for match in matches if match.table == table]
+        references[table] = table_reference(page, tables[table], table_matches, height, pitch)
+        last = max(table_matches, key=lambda match: candidate_number(match.field))
+        ends[table] = candidate_number(last.field)
+        if ends[table] >= highest:
+            extended = extend_table(page, tables[table], last, references[table])
+            taken += extended
+            ends[table] += len(extended)
+    full = [table for table, end in ends.items() if end == table_end(end)]
+    for table, rows in enumerate(tables):
+        left = None if table in ends else nearest_table_on_left(tables, list(ends), rows)
+        # Only the table next to it: a rejected one must not pass its numbers on to a table further right.
+        if left is not None:
+            if left in full and ends[left] >= highest:
+                taken += table_beside(page, rows, tables[left], ends[left] + 1, references[left])
+            break
+    top = tables[min(match.table for match in matches)][0][1]
+    placed = [
+        table_box(rows)
+        for index, rows in enumerate(tables)
+        if index not in ends and abs(rows[0][1] - top) <= MAX_TABLE_TOP_DEVIATION_SHARE * pitch
+    ]
+    return [(f"{list_name}-{number}", box) for number, box in taken], pitch, placed
+
+
+def past_list_areas(
+    areas: list[tuple[str, Box]], gray: np.ndarray, rotation: float, source: str
+) -> tuple[list[tuple[str, Box]], float | None, list[Box]]:
+    """The labelled areas of rows past the list found by the rule-based detectors on the upright page, their pitch, and
+    the tables they place past the list; none when no detection matches the page's labelled areas."""
+    detections = [detector.detect(gray) for detector in CANDIDATE_DETECTORS]
+    found = best_detection(areas, detections, rotation, source)
+    return rows_past_list_labels(areas, found[0].page, found[0].tables, found[1]) if found else ([], None, [])
 
 
 def without_overlaps(areas: list[tuple[str, Box]]) -> list[tuple[str, Box]]:
@@ -129,8 +443,6 @@ def after_originals(areas: list[tuple[str, Box]]) -> list[tuple[str, Box]]:
     return [(field, (left, y, x + w - left, h)) for field, (x, y, w, h) in areas]
 
 
-MAX_LAST_ROW_SHARE = 1.15
-"""How much higher than the others in its table the last row of a full table may be before it is cut back."""
 MIN_FIRST_ROW_SHARE = 0.93
 """How much lower than the others in its table the first row under the header may be before the rows are moved down."""
 
@@ -143,7 +455,7 @@ def list_areas(areas: list[tuple[str, Box]]) -> list[tuple[str, Box]]:
     it, the detectors run it down to the subtotal."""
     tables = defaultdict(list)
     for field, box in areas:
-        tables[candidate_table(field)].append((int(field.split("-")[1]), box))
+        tables[candidate_table(field)].append((candidate_number(field), box))
     heights, shifts = {}, {}
     for table, rows in tables.items():
         rows.sort()
@@ -155,7 +467,7 @@ def list_areas(areas: list[tuple[str, Box]]) -> list[tuple[str, Box]]:
     consistent = []
     for field, (x, y, w, h) in areas:
         table = candidate_table(field)
-        candidate = int(field.split("-")[1])
+        candidate = candidate_number(field)
         if shifts[table]:
             first = candidate == tables[table][0][0]
             y, h = (y, h + shifts[table]) if first else (y + shifts[table], h)
@@ -173,8 +485,8 @@ def count_areas(page: dict, areas: list[tuple[str, Box]]) -> list[tuple[str, Box
 
 def gaps_between_counts(areas: list[tuple[str, Box]]) -> list[Box]:
     """The gaps of more than MIN_UNLABELLED_GAP_SHARE of a row between consecutive count areas: rows printed for a
-    count without one in the 510b, such as E.16 to E.25 where a template prints 25 lists, or C. The column of areas
-    is the width of the gap; the gap before E also holds the "+ tel op" line, which is no loss."""
+    count without one in the 510b, such as C, or E.<list> rows without a printed label. The column of areas is the
+    width of the gap; the gap before E also holds the "+ tel op" line, which is no loss."""
     boxes = sorted((box for _, box in areas), key=lambda box: box[1])
     if len(boxes) < 2:
         return []
@@ -188,11 +500,39 @@ def gaps_between_counts(areas: list[tuple[str, Box]]) -> list[Box]:
     ]
 
 
+def clear_of_areas(ignored: list[Box], areas: list[tuple[str, Box]]) -> list[Box]:
+    """The ignored boxes with their top and bottom moved off the areas they overlap, as ignoring would paint the label
+    over: an area above the box's middle moves its top below it, one below the middle moves its bottom above it. A box
+    left without height is dropped."""
+    cleared = []
+    for x, y, w, h in ignored:
+        top, bottom, middle = y, y + h, y + h / 2
+        for area_x, area_y, area_w, area_h in (box for _, box in areas):
+            if not (area_x < x + w and x < area_x + area_w and area_y < bottom and top < area_y + area_h):
+                continue
+            if area_y + area_h / 2 < middle:
+                top = area_y + area_h
+            else:
+                bottom = area_y
+        if bottom > top:
+            cleared.append((x, top, w, bottom - top))
+    return cleared
+
+
 def label_pages(
-    pdf: str, pages: list[dict], rotations: dict[str, int] | None, *, root: Path, output: Path, long_side: int
+    pdf: str,
+    pages: list[dict],
+    rotations: dict[str, int] | None,
+    *,
+    root: Path,
+    output: Path,
+    long_side: int,
+    templates: TableTemplates | None = None,
 ) -> list[dict]:
     """Write each page of the PDF as the detector was given it, deskewed and scaled to `long_side`; return the label of
-    each, its areas scaled with it."""
+    each, its areas scaled with it. A list page's rows past the list that the detectors find consistently are labelled
+    too, and so are the unlabelled rows of its tables and whole tables of its `templates`, where their numbers are
+    printed; the others are ignored. A count page's `E.<list>` rows left out of the 510b are labelled where printed."""
     labels = []
     with open_pdf(pdf_file(root / pdf)) as document:
         for page in pages:
@@ -202,30 +542,41 @@ def label_pages(
             gray = np.asarray(image)
             stored = (rotations or {}).get(str(page["page"]))
             gray = upright(gray) if stored is None else turn(gray, stored)
+            labelled = page["areas"]
+            added, pitch, placed = [], None, []
+            if labelled and PageContent(page["content"]) in LIST_CONTENTS and labels_past_list(page):
+                added, pitch, placed = past_list_areas(labelled, gray, page["rotation"], page["source"])
             if page["rotation"]:
                 gray = rotate(gray, page["rotation"])
             height, width = gray.shape
+            page_templates = (templates or {}).get(template_key(page), {})
+            areas, added = corrected_areas(page, gray, labelled, added, pitch, page_templates)
+            empty = []
+            if labelled and PageContent(page["content"]) in LIST_CONTENTS:
+                reference = median_contrast(gray, labelled, "left")
+                empty = empty_table_boxes(gray, areas, placed, page_templates, pitch or own_pitch(areas), reference)
             scale = long_side / max(height, width)
             gray = cv2.resize(gray, (round(width * scale), round(height * scale)), interpolation=cv2.INTER_AREA)
             path = Path(pdf).with_suffix("") / f"p{page['page']}.jpg"
             (output / path).parent.mkdir(parents=True, exist_ok=True)
             cv2.imwrite(str(output / path), gray, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
-            ignored = ignored_areas(page, page["areas"], width, height)
+            ignored = clear_of_areas(ignored_areas(page, areas, width, height, added, pitch, empty), areas)
             labels.append(
                 {
                     "image": path.as_posix(),
                     **{key: page[key] for key in ("pdf", "page", "model", "content", "split", "source", "checked")},
                     "scale": scale,
-                    "boxes": [[round(v * scale, 1) for v in box] for _, box in page["areas"]],
-                    "classes": [field_class(field) for field, _ in page["areas"]],
-                    "fields": [field for field, _ in page["areas"]],
+                    "boxes": [[round(v * scale, 1) for v in box] for _, box in areas],
+                    "classes": [field_class(field) for field, _ in areas],
+                    "fields": [field for field, _ in areas],
                     "ignored": [[round(v * scale, 1) for v in box] for box in ignored],
-                    # What the checks find off on a page the detectors placed, which training leaves out.
+                    # What the checks find off in the labelled areas of a page the detectors placed, which training
+                    # leaves out.
                     "doubtful": []
                     if page["source"] == "hand"
                     else page_failures(
-                        [field for field, _ in page["areas"]],
-                        [list(box) for _, box in page["areas"]],
+                        [field for field, _ in labelled],
+                        [list(box) for _, box in labelled],
                         width,
                         PageContent(page["content"]) in LIST_CONTENTS,
                     ),
@@ -234,15 +585,8 @@ def label_pages(
     return labels
 
 
-def main():
-    """Write the vote pages whose areas can be trained on to `output`, with `labels.json` listing each page and its
-    areas: pages with an area for every field, and the pages drawn or corrected by hand.
-
-    The areas come from the rule-based detectors until a page is corrected by hand; to be frozen once
-    `extract_crops` places the areas with the field detector, as its labels would then come from itself."""
-    params = api.params_show()
-    args = get_args()
-    root, crops, output = Path(args.dir), Path(args.crops), Path(args.output)
+def pages_by_pdf(crops: Path, split: Path, checks_file: str | None, hand_file: str | None) -> dict[str, list[dict]]:
+    """The pages to label by PDF, with their areas: those the detectors placed, replaced by the pages drawn by hand."""
     with (crops / "pages.csv").open() as file:
         pages = list(csv.DictReader(file))
     with (crops / "crops.csv").open() as file:
@@ -255,8 +599,8 @@ def main():
     for row in rows:
         if page_key(row) in kept:
             areas[page_key(row)].append((row["field"], tuple(int(row[key]) for key in ("x", "y", "width", "height"))))
-    splits = gemeente_splits(Path(args.split))
-    checks = json.loads(Path(args.checks).read_text()) if args.checks else []
+    splits = gemeente_splits(split)
+    checks = json.loads(Path(checks_file).read_text()) if checks_file else []
     checked = {page_key(check) for check in checks}
     by_pdf = defaultdict(list)
     for page in pages:
@@ -277,8 +621,9 @@ def main():
 
     # A page drawn by hand replaces what the detectors placed on it. It names every field on it and gives its model and
     # content, as `check_areas` pages don't. It is drawn on the upright page turned by `rotation`, 0 when left out;
-    # `past_list` rows past the list, if any, are left undrawn, as on the detectors' pages.
-    hand = json.loads(Path(args.hand_labels).read_text()) if args.hand_labels else []
+    # `past_list` rows past the list, if any, are left undrawn: they are labelled where found and printed, or ignored,
+    # as on the detectors' pages; `label_past_list: false` ignores them all, for rows printed without a number.
+    hand = json.loads(Path(hand_file).read_text()) if hand_file else []
     for drawn in hand:
         key = page_key(drawn)
         by_pdf[drawn["pdf"]] = [page for page in by_pdf[drawn["pdf"]] if page_key(page) != key]
@@ -290,19 +635,42 @@ def main():
                 "content": drawn["content"],
                 "past_list": str(drawn.get("past_list", 0)),
                 "rotation": float(drawn.get("rotation", 0.0)),
+                "label_past_list": drawn.get("label_past_list", True),
                 "areas": [(field, tuple(box)) for field, box in drawn["areas"].items()],
                 "split": splits.get(str(PurePosixPath(drawn["pdf"]).parent), "train"),
                 "source": "hand",
                 "checked": key in checked,
             }
         )
+    return by_pdf
 
+
+def main():
+    """Write the vote pages whose areas can be trained on to `output`, with `labels.json` listing each page and its
+    areas: pages with an area for every field, and the pages drawn or corrected by hand. On count pages the empty
+    `E.<list>` rows of a template are labelled where printed. On list pages the rows past the list's last candidate
+    are labelled as the next candidates where the detectors find them consistently and their number is printed, and
+    ignored where not. Whole tables past the list come from the other pages of the same gemeente and model.
+
+    The areas come from the rule-based detectors until a page is corrected by hand; to be frozen once
+    `extract_crops` places the areas with the field detector, as its labels would then come from itself."""
+    params = api.params_show()
+    args = get_args()
+    root, crops, output = Path(args.dir), Path(args.crops), Path(args.output)
+    by_pdf = pages_by_pdf(crops, Path(args.split), args.checks, args.hand_labels)
+    templates = table_templates([page for pages in by_pdf.values() for page in pages])
     output.mkdir(parents=True, exist_ok=True)
     pdfs = sorted(by_pdf)
     orientations = json.loads(Path(args.orientations).read_text())
     with parallel_map(params["jobs"]) as run:
         found = run(
-            partial(label_pages, root=root, output=output, long_side=params["field_labels"]["long-side"]),
+            partial(
+                label_pages,
+                root=root,
+                output=output,
+                long_side=params["field_labels"]["long-side"],
+                templates=templates,
+            ),
             pdfs,
             [by_pdf[pdf] for pdf in pdfs],
             [orientations.get(pdf) for pdf in pdfs],

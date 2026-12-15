@@ -22,7 +22,6 @@ from torchvision.transforms import v2
 
 from pv_ocr.utils.field_detector import FIELD_CLASSES, MIN_FIELD_SCORE, FieldDetectionNetwork, page_tensor
 from scripts.augment import SCALE_RANGE, blur_and_add_noise, fade_ink, paper_level, rotate_page
-from scripts.check_areas import MIN_IOU
 from scripts.tracking import discard_stale_checkpoints, set_experiment, set_tags, stop_requested
 from scripts.train_crnn import log_metrics, save_checkpoint
 
@@ -33,6 +32,9 @@ MAX_TRANSLATE_SHARE = 0.03
 """How far a training page shifts, as a share of its width and height."""
 LOG_EVERY_STEPS = 50
 """The training loss is logged every so many steps, for progress during an epoch."""
+MIN_FIELD_IOU = 0.8
+"""How much a field found must overlap its area to count, as intersection over union: as `check_areas` asks; the edge
+error says how tight the matches are."""
 JPEG_CHANCE = 0.3
 JPEG_QUALITY_RANGE = (40, 90)
 
@@ -120,39 +122,45 @@ def sample_weights(labels: list[dict], hand_weight: float) -> list[float]:
     ]
 
 
-def matched_fields(found: dict, target: dict) -> int:
-    """The target areas a detection of their class overlaps by MIN_IOU, each taken by the surest such detection."""
+def matched_pairs(found: dict, target: dict) -> list[tuple[torch.Tensor, torch.Tensor]]:
+    """The fields found and the target areas they match, at MIN_FIELD_IOU and of the same class, each area taken by the
+    surest such field."""
     keep = found["scores"] >= MIN_FIELD_SCORE
     boxes, labels = found["boxes"][keep], found["labels"][keep]
     if not len(boxes) or not len(target["boxes"]):
-        return 0
+        return []
     overlaps = box_iou(boxes, target["boxes"])
     overlaps[labels[:, None] != target["labels"][None, :]] = 0
-    matched, taken = 0, set()
+    pairs, taken = [], set()
     # Detections come sorted by score.
-    for row in overlaps:
-        candidates = [(iou, i) for i, iou in enumerate(row.tolist()) if iou >= MIN_IOU and i not in taken]
+    for box, row in zip(boxes, overlaps):
+        candidates = [(iou, i) for i, iou in enumerate(row.tolist()) if iou >= MIN_FIELD_IOU and i not in taken]
         if candidates:
-            taken.add(max(candidates)[1])
-            matched += 1
-    return matched
+            taken.add(index := max(candidates)[1])
+            pairs.append((box, target["boxes"][index]))
+    return pairs
 
 
 @torch.inference_mode()
 def field_scores(model: FieldDetectionNetwork, loader: DataLoader, device: torch.device) -> dict[str, float]:
-    """Precision and recall of the areas found at MIN_IOU, over all and per class, and their F1."""
+    """Precision and recall of the areas found at MIN_FIELD_IOU, over all and per class, and their F1; and the median
+    and 95th percentile of the edge error of the matches: how far their furthest edge is off, in the pixels of the
+    pages as scaled for the model."""
     model.eval()
     counts = Counter()
+    edge_errors = []
     for images, targets in loader:
         # In fp32, as in training: bf16 would round a coordinate of about 1000 to 4 or 8 pixels.
         found = model([image.to(device) for image in images])
         for page, target in zip(found, targets):
             page = {key: value.cpu() for key, value in page.items()}
             for label, kind in enumerate(FIELD_CLASSES, 1):
-                counts[f"matched/{kind}"] += matched_fields(
+                pairs = matched_pairs(
                     {key: value[page["labels"] == label] for key, value in page.items()},
                     {key: value[target["labels"] == label] for key, value in target.items()},
                 )
+                counts[f"matched/{kind}"] += len(pairs)
+                edge_errors += [float((box - area).abs().max()) for box, area in pairs]
                 counts[f"found/{kind}"] += int(((page["labels"] == label) & (page["scores"] >= MIN_FIELD_SCORE)).sum())
                 counts[f"expected/{kind}"] += int((target["labels"] == label).sum())
     scores = {}
@@ -165,6 +173,8 @@ def field_scores(model: FieldDetectionNetwork, loader: DataLoader, device: torch
         scores[f"recall{suffix}"] = matched / expected if expected else 0.0
     precision, recall = scores["precision"], scores["recall"]
     scores["f1"] = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    scores["edge_error"] = float(np.median(edge_errors)) if edge_errors else 0.0
+    scores["edge_error_p95"] = float(np.percentile(edge_errors, 95)) if edge_errors else 0.0
     return scores
 
 
@@ -285,7 +295,8 @@ def train(config: dict, root: Path, output: Path, jobs: int):
                 if epoch - progress["best_epoch"] >= config["patience"]:
                     logger.info("%s: no better epoch in %d, stopping", name, config["patience"])
                     break
-                if stop_requested(CHECKPOINT_ROOT / name):
+                # Not before the first epoch, which leaves no best one to save.
+                if progress["epoch"] and stop_requested(CHECKPOINT_ROOT / name):
                     break
                 # Per epoch, so a resumed run draws and augments as an uninterrupted one.
                 torch.manual_seed(config["random-seed"] + epoch)
