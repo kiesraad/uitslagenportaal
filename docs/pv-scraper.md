@@ -96,14 +96,16 @@ or `docker compose run --rm backend-scripts python manage.py classify_pv <path>`
   GR headers. A province or waterschap is corrected to its name in `AUTHORITIES`, or dropped when it is none of them;
   that list needs updating after a merger. The id follows the EML election identifiers, so a waterschap election is
   `AB2027`, also when a file says `WS`.
-- **Region:** gemeente code and name, stembureau and kieskring are read from the text. A Na 31-2 bijlage 1 takes its
-  stembureau from the heading that starts the stembureau's section, on page 1 or behind a cover page on page 2, as
-  the running header of some gemeenten repeats one stembureau on every page. When OCR misses the stembureau of a
-  model that belongs to one stembureau, the number is taken from the file name (`Brunssum_10_…_GR26`,
-  `stembureau_7`). A number there counts only when it has at most three digits and, in the `<gemeente>_<nummer>_`
-  form, follows a name of at least three characters, so a year (`GR_2026_…`) or a model (`I_4_…`) is not read as a
-  stembureau. A number followed by a month is the day of a date and is skipped, in the file name and in the text
-  (`Uitslag_18_maart_2026_SB3`, "stembureau\n18 maart 2026").
+- **Region:** gemeente code and name, stembureau and kieskring are read from the text. A stembureau number counts
+  only when it ends its line, as a printed one does: OCR of a handwritten number often leaves noise after it
+  (`Stembureaunummer 3 6`), and a numbered heading (`Stembureau\n\n1. Onderzoek…`) is no stembureau. A Na 31-2
+  bijlage 1 takes its stembureau from the heading that starts the stembureau's section, on page 1 or behind a cover
+  page on page 2, as the running header of some gemeenten repeats one stembureau on every page. When page 1 gives no
+  stembureau for a model that belongs to one stembureau, it is read from page 2, and failing that from the file name
+  (`Brunssum_10_…_GR26`, `stembureau_7`). A number there counts only when it has at most three digits and, in the
+  `<gemeente>_<nummer>_` form, follows a name of at least three characters, so a year (`GR_2026_…`) or a model
+  (`I_4_…`) is not read as a stembureau. A number followed by a month is the day of a date and is skipped
+  (`Uitslag_18_maart_2026_SB3`). Where the stembureau was found is kept as `text`, `section`, `page2` or `name`.
 
 #### Naming convention
 
@@ -145,9 +147,9 @@ consist of
 The stored PDF also carries what it is in its document information, added with pypdf as an incremental update: the
 original bytes stay in front unchanged, so a digital signature stays valid. `/Title` (`Na31-2-B1 Ede stembureau 12`)
 and `/Subject` (`AB2027 Vallei en Veluwe`) show in any PDF viewer; software reads `/PvElection`, `/PvElectionDate`,
-`/PvModel`, `/PvCsb`, `/PvRegionCode`, `/PvRegionName`, `/PvStembureau` and `/PvMatchedOn`. A key whose value is
-unknown is left out. The metadata, not the file name, is what software should rely on; the name only has to be
-readable and unique.
+`/PvModel`, `/PvCsb`, `/PvRegionCode`, `/PvRegionName`, `/PvStembureau`, `/PvStembureauFoundIn` and `/PvMatchedOn`.
+A key whose value is unknown is left out. The metadata, not the file name, is what software should rely on; the name
+only has to be readable and unique.
 
 A file of the same name is replaced, since it holds the same PV. So that a misread stembureau doesn't replace another
 stembureau's PV, a PV whose stembureau differs from the one in its file name is not stored. A PV found on a gemeente's

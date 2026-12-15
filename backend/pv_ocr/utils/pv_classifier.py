@@ -5,6 +5,7 @@ management command runs it on a folder of PDFs.
 """
 
 import datetime
+import functools
 import re
 import unicodedata
 from collections.abc import Iterator
@@ -146,10 +147,11 @@ MONTHS = [
     "november",
     "december",
 ]
-# A number with a month after it is the day of a date: "stembureau\n18 maart 2026", "Uitslag_18_maart_2026_SB3".
+# A number with a month after it is the day of a date: "Uitslag_18_maart_2026_SB3".
 NOT_A_DAY = rf"(?![-_\s]*(?i:(?:{'|'.join(MONTHS)})(?![a-z])))"
+# A printed number ends its line, while OCR of a handwritten one often leaves noise after it.
 STEMBUREAU_RE = re.compile(
-    r"(?i:stembureau(?:nummer)?|nummer\s*stembureau)[-:\s]*(?i:nr\.?|nummer)?[:\s]*(\d{1,4})\b" + NOT_A_DAY
+    r"(?i:stembureau(?:nummer)?|nummer\s*stembureau)[-:\s]*(?i:nr\.?|nummer)?[:\s]*(\d{1,4})[ \t]*$", re.MULTILINE
 )
 # A hoofdstembureau's PV names its kieskring by number and name ("Kieskring 1 Arnhem", "Kieskring 12 ('s-Gravenhage)")
 # or by name only ("Kieskring 's-Gravenhage"). OSV forms follow it with an arrow: "Kieskring 2 → Gemeente 0268". A name
@@ -296,6 +298,7 @@ PDF_METADATA_KEYS = {
     "region_code": "/PvRegionCode",
     "region_name": "/PvRegionName",
     "stembureau": "/PvStembureau",
+    "stembureau_found_in": "/PvStembureauFoundIn",
     "matched_on": "/PvMatchedOn",
 }
 
@@ -325,6 +328,8 @@ class PvRegion:
     code: str = ""
     name: str = ""
     stembureau: str = ""
+    stembureau_found_in: str = ""
+    """Where the stembureau was read: "text", "section", "page2", "name", or empty when not found."""
     kieskring: str = ""
     kieskring_name: str = ""
 
@@ -366,6 +371,7 @@ class PvIdentity:
     region_code: str
     region_name: str
     stembureau: str
+    stembureau_found_in: str
     matched_on: str
 
 
@@ -407,8 +413,14 @@ class PvClassifier:
         page = self.render_page(index)
         return ocr(page) if page else ""
 
+    @functools.cached_property
+    def second_page_text(self) -> str:
+        """The OCR text of page 2, read once for all lookups that need it."""
+        return self.page_text(1)
+
     @staticmethod
-    def find_codes(text: str) -> list[str]:
+    def find_model_codes(text: str) -> list[str]:
+        """The model codes in reading order, with digits that OCR misread as letters corrected."""
         codes = []
         for letter, number, suffix, sub in MODEL_RE.findall(text):
             number = number.translate(TO_DIGIT) + suffix + (f"-{sub.translate(TO_DIGIT)}" if sub else "")
@@ -439,7 +451,7 @@ class PvClassifier:
 
     def identify_model(self, text: str) -> ClassificationResult:
         """Decide the model from the codes and titles on the page, preferring no model over a doubtful one."""
-        codes, titles = self.find_codes(text), self.find_titles(text)
+        codes, titles = self.find_model_codes(text), self.find_titles(text)
         known = [code for code in codes if code in PV_CODES]
         # A bijlage page often repeats its PV's title; the bijlage title then decides.
         titles = [title for title in titles if not any(other != title and pv_code(other) == title for other in titles)]
@@ -470,7 +482,7 @@ class PvClassifier:
         # The gemeente name from the found texts
         if name := next((m.group(2) for m in matches if m.group(2)), None):
             region.name = name
-        # The stembureau number from the first "Stembureau [number]" in the text, without leading zeros.
+        # The stembureau number from the first "Stembureau [number]" whose number ends its line, without leading zeros.
         if match := STEMBUREAU_RE.search(text):
             region.stembureau = match.group(1).lstrip("0")
         # The kieskring number and name, either of which may be missing, from the first "Kieskring" line in the text.
@@ -484,7 +496,7 @@ class PvClassifier:
         return match.group(1).lstrip("0") if (match := SECTION_STEMBUREAU_RE.search(text)) else ""
 
     @staticmethod
-    def find_stembureau_in_name(stem: str) -> str:
+    def find_stembureau_in_filename(stem: str) -> str:
         match = STEMBUREAU_CONVENTION_RE.search(stem) or STEMBUREAU_NAME_RE.search(stem)
         return match.group(1) if match else ""
 
@@ -635,17 +647,27 @@ class PvClassifier:
                 best = result
             if result.matched_on in (ResultMatch.CODE_TITLE, ResultMatch.TITLE):
                 result.region = self.find_region(text)
+                if result.region.stembureau:
+                    result.region.stembureau_found_in = "text"
                 if result.model == "Na 31-2 Bijlage 1":
                     # The running header may repeat one stembureau on every page (Ede GR2026); the section heading
                     # names the right one, on page 1 or after a cover page on page 2.
                     section = self.find_section_stembureau(text)
                     # The page2 pass has read page 2 already.
                     if not section and found_by != "page2":
-                        section = self.find_section_stembureau(self.page_text(1))
+                        section = self.find_section_stembureau(self.second_page_text)
                     if section:
                         result.region.stembureau = section
+                        result.region.stembureau_found_in = "section"
+                # Some PVs name their stembureau only on page 2 (Urk GR2026); the file name is the last resort.
+                if result.model in STEMBUREAU_MODELS and not result.region.stembureau and found_by != "page2":
+                    result.region.stembureau = self.find_region(self.second_page_text).stembureau
+                    if result.region.stembureau:
+                        result.region.stembureau_found_in = "page2"
                 if result.model in STEMBUREAU_MODELS and not result.region.stembureau:
-                    result.region.stembureau = self.find_stembureau_in_name(self.file.stem)
+                    result.region.stembureau = self.find_stembureau_in_filename(self.file.stem)
+                    if result.region.stembureau:
+                        result.region.stembureau_found_in = "name"
                 result.election = self.find_election(text)
                 break
 
@@ -738,7 +760,7 @@ class PvClassifier:
         if result.model in STEMBUREAU_MODELS:
             if not (stembureau := result.region.stembureau):
                 raise PvClassificationException("Cannot name file: stembureau not known")
-        if stembureau and (in_name := self.find_stembureau_in_name(self.file.stem)) and in_name != stembureau:
+        if stembureau and (in_name := self.find_stembureau_in_filename(self.file.stem)) and in_name != stembureau:
             raise PvClassificationException(
                 f"Cannot name file: stembureau {stembureau} in the PV but {in_name} in its file name"
             )
@@ -752,6 +774,7 @@ class PvClassifier:
             region_code=code.zfill(4) if code and not self.is_kieskring_pv() else code,
             region_name=name,
             stembureau=stembureau,
+            stembureau_found_in=result.region.stembureau_found_in if stembureau else "",
             matched_on=str(result.matched_on),
         )
 

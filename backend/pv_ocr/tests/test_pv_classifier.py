@@ -73,8 +73,8 @@ def test_result_match_is_certain(matched_on, certain):
         ("Geen modelcode", []),
     ],
 )
-def test_find_codes(text, expected):
-    assert PvClassifier.find_codes(text) == expected
+def test_find_model_codes(text, expected):
+    assert PvClassifier.find_model_codes(text) == expected
 
 
 @pytest.mark.parametrize(
@@ -198,6 +198,14 @@ def test_identify_model_keeps_what_ocr_found():
             "herteld door het gemeentelijk stembureau\n0228 Ede\nLet op! Alleen voor gemeenten",
             {"code": "0228", "name": "Ede", "stembureau": "24"},
         ),
+        # A number must end its line: OCR of a handwritten one leaves noise or a gap in it.
+        ("Stembureaunummer 3 6", {}),
+        ("Stembureaunummer 2 |", {}),
+        ("Stembureaunummer 03%\n— Roosendaal", {}),
+        # A numbered heading on page 2 is no stembureau number.
+        ("Stembureau\n\n1. Onderzoek naar telresultaten", {}),
+        ("Stembureaunummer 36", {"stembureau": "36"}),
+        ("Stembureaunummer 36  \nStembureaunaam Koningkerk", {"stembureau": "36"}),
         ("1659 Laarbeek", {}),
         ("5741 AB Beek en Donk", {}),
         ("73E9 F1DD A095\n3372 3063 B838 CF21", {}),
@@ -473,8 +481,8 @@ def test_uncompact(line, index, expected):
         ("Heiloo_14_Jan_van_Rijckenborghschool_GR26", "14"),
     ],
 )
-def test_find_stembureau_in_name(stem, expected):
-    assert PvClassifier.find_stembureau_in_name(stem) == expected
+def test_find_stembureau_in_filename(stem, expected):
+    assert PvClassifier.find_stembureau_in_filename(stem) == expected
 
 
 EDE_COVER = (
@@ -524,49 +532,97 @@ def test_classify_stops_at_the_first_identifying_pass():
     assert asked == ["crop", "full"]
     assert (result.model, result.matched_on, result.found_by) == ("N 10-2", ResultMatch.CODE_TITLE, "full")
     assert result.text == identified
-    assert result.region == PvRegion(code="0888", stembureau="12")
+    assert result.region == PvRegion(code="0888", stembureau="12", stembureau_found_in="text")
     assert result.election == PvElection("GR2026", found_in="name")
 
 
 @pytest.mark.parametrize(
-    ("text", "stembureau"),
+    ("text", "stembureau", "found_in"),
     [
-        # A stembureau model takes its number from the file name when OCR misses it,
-        ("Model N 10-2\n" + N_10_2_TITLE, "12"),
+        # A stembureau model takes its number from the file name when the PV names none,
+        ("Model N 10-2\n" + N_10_2_TITLE, "12", "name"),
         # but not over the number OCR read,
-        ("Model N 10-2\n" + N_10_2_TITLE + "\nStembureau 3", "3"),
-        # and not for a model of the whole gemeente.
-        ("Model Na 31-2\n" + NA_31_2_TITLE, ""),
+        ("Model N 10-2\n" + N_10_2_TITLE + "\nStembureau 3", "3", "text"),
+        # a model of the whole gemeente takes none at all,
+        ("Model Na 31-2\n" + NA_31_2_TITLE, "", ""),
     ],
 )
-def test_classify_takes_the_stembureau_from_the_file_name(text, stembureau):
+def test_classify_takes_the_stembureau_from_the_file_name(text, stembureau, found_in):
     pv = classifier("Beek_12_Gemeenschapshuis_GR26.pdf")
     pv.ocr_passes, _ = passes(("full", text))
+    with mock.patch.object(pv, "page_text", return_value=""):
+        region = pv.classify().region
 
-    assert pv.classify().region.stembureau == stembureau
+    assert (region.stembureau, region.stembureau_found_in) == (stembureau, found_in)
+
+
+def test_classify_leaves_the_stembureau_empty_when_nothing_names_it():
+    pv = classifier("pv.pdf")
+    pv.ocr_passes, _ = passes(("full", "Model N 10-2\n" + N_10_2_TITLE))
+    with mock.patch.object(pv, "page_text", return_value="Over dit PV"):
+        region = pv.classify().region
+
+    assert (region.stembureau, region.stembureau_found_in) == ("", "")
+
+
+NA_14_1_URK = "Model Na 14-1\nCorrigendum van een proces-verbaal van een stembureau\nGemeente 0184 Urk"
+
+
+@pytest.mark.parametrize(
+    ("name", "page2", "stembureau", "found_in"),
+    [
+        # A stembureau named only on page 2 is read there,
+        ("urk_uitkomst_gr26.pdf", "Deel 1 — Verschillen met telresultaten stembureau\nStembureau 8", "8", "page2"),
+        # and is kept when the file name names another, so that storage_name() refuses the PV,
+        ("Urk_3_Kerkzaal_GR26.pdf", "Stembureau 8", "8", "page2"),
+        # while the file name is used when page 2 names none either.
+        ("Urk_3_Kerkzaal_GR26.pdf", "Deel 1 — Verschillen", "3", "name"),
+    ],
+)
+def test_classify_takes_the_stembureau_from_page_2(name, page2, stembureau, found_in):
+    pv = classifier(name)
+    pv.ocr_passes, asked = passes(("crop", NA_14_1_URK), ("full", "unused"))
+    with mock.patch.object(pv, "page_text", return_value=page2) as page_text:
+        result = pv.classify()
+
+    assert asked == ["crop"]
+    assert (result.model, result.region.code, result.region.stembureau) == ("Na 14-1", "0184", stembureau)
+    assert result.region.stembureau_found_in == found_in
+    page_text.assert_called_once_with(1)
+
+
+def test_classify_takes_the_stembureau_from_the_file_name_after_the_page2_pass():
+    pv = classifier("Urk_3_Kerkzaal_GR26.pdf")
+    pv.ocr_passes, _ = passes(("page2", NA_14_1_URK + "\nDeel 1 — Verschillen"))
+    with mock.patch.object(pv, "page_text") as page_text:
+        result = pv.classify()
+
+    assert (result.model, result.region.stembureau, result.region.stembureau_found_in) == ("Na 14-1", "3", "name")
+    page_text.assert_not_called()
 
 
 BIJLAGE_1 = "Model Na 31-2\n" + NA_31_2_TITLE + "\nBijlage 1 - verslag telling stembureau\n"
 
 
 @pytest.mark.parametrize(
-    ("page1", "page2", "stembureau"),
+    ("page1", "page2", "stembureau", "found_in"),
     [
         # Behind a cover page whose running header names the wrong stembureau, the section on page 2 names it.
-        (BIJLAGE_1 + EDE_COVER, EDE_SECTION, "12"),
+        (BIJLAGE_1 + EDE_COVER, EDE_SECTION, "12", "section"),
         # A section on page 1 is enough.
-        (BIJLAGE_1 + EDE_SECTION, None, "12"),
+        (BIJLAGE_1 + EDE_SECTION, None, "12", "section"),
         # Without a section heading the running header counts.
-        (BIJLAGE_1 + "Stembureau 891", "Over deze bijlage", "891"),
+        (BIJLAGE_1 + "Stembureau 891", "Over deze bijlage", "891", "text"),
     ],
 )
-def test_classify_takes_the_stembureau_of_a_bijlage_from_its_section(page1, page2, stembureau):
+def test_classify_takes_the_stembureau_of_a_bijlage_from_its_section(page1, page2, stembureau, found_in):
     pv = classifier("bijlage.pdf")
     pv.ocr_passes, _ = passes(("full", page1))
     with mock.patch.object(pv, "page_text", return_value=page2) as page_text:
         result = pv.classify()
 
     assert (result.model, result.region.stembureau) == ("Na 31-2 Bijlage 1", stembureau)
+    assert result.region.stembureau_found_in == found_in
     assert page_text.called is (page2 is not None)
 
 
@@ -578,6 +634,16 @@ def test_classify_does_not_read_page_2_again_after_the_page2_pass():
 
     assert (result.model, result.region.stembureau) == ("Na 31-2 Bijlage 1", "891")
     page_text.assert_not_called()
+
+
+def test_classify_reads_page_2_once_for_a_bijlage_without_stembureau():
+    pv = classifier("Ede_12_Cultura_GR26.pdf")
+    pv.ocr_passes, _ = passes(("full", BIJLAGE_1))
+    with mock.patch.object(pv, "page_text", return_value="Over deze bijlage") as page_text:
+        result = pv.classify()
+
+    assert (result.model, result.region.stembureau) == ("Na 31-2 Bijlage 1", "12")
+    page_text.assert_called_once_with(1)
 
 
 def test_classify_raises_for_a_pdf_without_pages():
@@ -816,6 +882,21 @@ def test_storage_name_takes_the_names_it_is_given():
     assert name == "AB2027_N10-2_vallei-en-veluwe_0228-ede_SB12.pdf"
 
 
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("model", "region", "found_in"),
+    [
+        ("N 10-2", PvRegion(code="0228", name="Ede", stembureau="12", stembureau_found_in="page2"), "page2"),
+        # A model of the whole gemeente drops a stembureau its text named, and so where it was found.
+        ("Na 31-1", PvRegion(code="0228", name="Ede", stembureau="3", stembureau_found_in="text"), ""),
+    ],
+)
+def test_identity_tells_where_the_stembureau_was_found(model, region, found_in):
+    pv = classified(model, PvElection("GR2026"), region)
+
+    assert pv.identity().stembureau_found_in == found_in
+
+
 @pytest.mark.parametrize(
     ("model", "election", "region"),
     [
@@ -924,7 +1005,9 @@ def test_storage_name_of_a_csb_model_needs_the_csb():
 @pytest.mark.django_db
 def test_with_metadata_adds_what_the_pv_is_and_keeps_the_original_bytes():
     election = PvElection("AB2027", datetime.date(2027, 3, 17), "Vallei en Veluwe")
-    pv = classified("Na 31-2 Bijlage 1", election, PvRegion(code="228", name="Ede", stembureau="12"))
+    pv = classified(
+        "Na 31-2 Bijlage 1", election, PvRegion(code="228", name="Ede", stembureau="12", stembureau_found_in="section")
+    )
 
     content = pv.add_metadata_to_pv().getvalue()
 
@@ -940,6 +1023,7 @@ def test_with_metadata_adds_what_the_pv_is_and_keeps_the_original_bytes():
         "/PvRegionCode": "0228",
         "/PvRegionName": "Ede",
         "/PvStembureau": "12",
+        "/PvStembureauFoundIn": "section",
         "/PvMatchedOn": "code+title",
     }
 
@@ -955,4 +1039,4 @@ def test_with_metadata_leaves_out_what_is_unknown():
         "GR2026",
         "Súdwest-Fryslân",
     )
-    assert not {"/PvElectionDate", "/PvCsb", "/PvRegionCode", "/PvStembureau"} & set(metadata)
+    assert not {"/PvElectionDate", "/PvCsb", "/PvRegionCode", "/PvStembureau", "/PvStembureauFoundIn"} & set(metadata)
