@@ -17,6 +17,8 @@ from pv_ocr.utils.field_detector import FIELD_CLASSES, MIN_FIELD_SCORE, FieldDet
 from scripts.train_field_detector import LabelledPages, collate_pages, matched_pairs
 
 SPLITS = ("train", "validate", "test")
+PAGES_PER_PROGRESS_LINE = 1000
+"""Progress is printed after every so many pages."""
 
 
 def get_args():
@@ -65,6 +67,8 @@ def page_errors(model: FieldDetectionNetwork, labels: list[dict], root: Path, ba
                 page[f"missed/{kind}"] = len(theirs["boxes"]) - matched
                 page[f"extra/{kind}"] = int((ours["scores"] >= MIN_FIELD_SCORE).sum()) - matched
             errors.append(page)
+            if len(errors) % PAGES_PER_PROGRESS_LINE == 0:
+                print(f"{len(errors)} of {len(labels)} pages", flush=True)
     return errors
 
 

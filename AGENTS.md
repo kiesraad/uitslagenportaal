@@ -73,6 +73,12 @@ A name says what a thing is or does without its module or call site to explain i
     `(low, high)` that a value is drawn from;
   - a collection in the plural (`OCR_MODELS`, `HEIGHT_POOLINGS`).
 
+## Progress
+
+Scripts, DVC stages, management commands and Celery tasks that can run for more than a minute report their progress
+as they go: a line every so many items, flushed or logged, with the count done and the total (`3000 of 21500 pages`).
+A long run that stays silent until it ends cannot be told apart from one that hangs.
+
 ## Layout
 
 ```

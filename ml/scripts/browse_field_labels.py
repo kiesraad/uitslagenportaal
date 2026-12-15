@@ -22,8 +22,6 @@ SPLITS = ("train", "validate", "test")
 MIN_IOU = 0.8
 """As `check_areas.MIN_IOU` and `train_field_detector.MIN_FIELD_IOU`, which this script cannot import, running outside
 the ml service."""
-MIN_LOOSE_IOU = 0.7
-"""A looser IoU the predictions are also matched at, to find the near misses: boxes in the right place but not tight."""
 
 
 def detections(
@@ -82,8 +80,8 @@ def load(name: str, labels_dir: Path, pages_csv: Path) -> fo.Dataset:
 
 def add_predictions(dataset: fo.Dataset, path: Path, labels_dir: Path):
     """Add the fields `field_errors.py` found as `predictions`, replacing those of an earlier file, with each page's
-    `missed` and `extra` counts at its IoU, to sort on; and match them to the areas at the IoU `check_areas` asks and
-    at MIN_LOOSE_IOU, marking each box tp, fp or fn in `eval` and `eval_loose`."""
+    `missed` and `extra` counts at its IoU, to sort on; and match them to the areas at the IoU `check_areas` asks,
+    marking each box tp, fp or fn in `eval`; the match takes about 20 minutes for all pages."""
     for field in ("predictions", "missed", "extra"):
         if dataset.has_sample_field(field):
             dataset.clear_sample_field(field)
@@ -105,10 +103,9 @@ def add_predictions(dataset: fo.Dataset, path: Path, labels_dir: Path):
     found.set_values("predictions", predictions, key_field="filepath")
     found.set_values("missed", missed, key_field="filepath")
     found.set_values("extra", extra, key_field="filepath")
-    for eval_key, iou in (("eval", MIN_IOU), ("eval_loose", MIN_LOOSE_IOU)):
-        if eval_key in dataset.list_evaluations():
-            dataset.delete_evaluation(eval_key)
-        found.evaluate_detections("predictions", gt_field="ground_truth", eval_key=eval_key, iou=iou, classwise=True)
+    if "eval" in dataset.list_evaluations():
+        dataset.delete_evaluation("eval")
+    found.evaluate_detections("predictions", gt_field="ground_truth", eval_key="eval", iou=MIN_IOU, classwise=True)
     print(f"predictions of {len(pages)} pages added; {len(found.match((F('missed') > 0) | (F('extra') > 0)))} disagree")
 
 
@@ -122,7 +119,6 @@ def selects(args) -> bool:
         or args.hand
         or args.predicted
         or args.disagree
-        or args.near_misses
         or args.take is not None
     )
 
@@ -147,15 +143,12 @@ def saved_view(dataset: fo.Dataset, args) -> fo.DatasetView:
         view = view.match(F("doubtful").length() > 0)
     if args.hand:
         view = view.match(F("source") == "hand")
-    if (args.predicted or args.disagree or args.near_misses) and "eval_loose" not in dataset.list_evaluations():
-        sys.exit("--predicted, --disagree and --near-misses need the predictions added with --predictions first")
+    if (args.predicted or args.disagree) and "eval" not in dataset.list_evaluations():
+        sys.exit("--predicted and --disagree need the predictions added with --predictions first")
     if args.predicted:
         view = view.exists("predictions")
     if args.disagree:
         view = view.match((F("missed") > 0) | (F("extra") > 0)).sort_by(F("missed") + F("extra"), reverse=True)
-    if args.near_misses:
-        gained = F("eval_loose_tp") - F("eval_tp")
-        view = view.match(gained > 0).sort_by(gained, reverse=True)
     if args.take is not None:
         # Picked by path rather than with `take`, whose order changes when the dataset is loaded again.
         paths = sorted(view.values("filepath"))
@@ -211,19 +204,14 @@ def get_args():
     parser.add_argument(
         "--disagree", action="store_true", help="Only the pages where the --predictions disagree, the most first"
     )
-    parser.add_argument(
-        "--near-misses",
-        action="store_true",
-        help=f"Only the pages with areas the --predictions match at IoU {MIN_LOOSE_IOU}, not {MIN_IOU}; the most first",
-    )
     parser.add_argument("--take", type=int, help="This many of the pages at random, the same ones each time")
     parser.add_argument("--port", type=int, default=5151)
     parser.add_argument("--browser", action="store_true", help="Also open the app in a browser")
     args = parser.parse_args()
     if selects(args) and not args.view:
         parser.error(
-            "--split, --model, --content, --estimated, --doubtful, --hand, --predicted, --disagree, --near-misses and"
-            " --take select the pages of a --view"
+            "--split, --model, --content, --estimated, --doubtful, --hand, --predicted, --disagree and --take select"
+            " the pages of a --view"
         )
     return args
 

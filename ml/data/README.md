@@ -196,12 +196,16 @@ listing each page and its areas:
   labelled are not ignored, and a table the detectors placed or the template has, left without labels, is always
   ignored. A later table the detectors made over 5% wider than the first is cut at its right border. On a votes-cast
   page the `E.<list>` rows between the last one in the 510b and `E` are labelled where their `E.<list>` is printed.
+  A detector-placed count area is then corrected per row: its right side moves to the left border of the grey or black
+  label cell beside it (where that is found), its left side to the outer line of the printed digit grid, where the grid
+  is found and its box count (4; for votes-cast 4 or 5; for differences 3 or 4) is clear from the line one box further
+  left, and the total `E` is put on its black label box. Pages where nothing is found keep their areas.
   Added rows are placed at the pitch fitted to the row lines; on a count page, which is not deskewed, they follow the
   skew of their column, and on a list page they take its median x. Rows without an area are `ignored`, and training
   paints them over, so they are not learnt as background: the remaining rows past the list's last candidate, down to
   the printed height (the rows of the longest table, 25 when the page has only one) where a detector stops short of
-  it; and on a count page every gap of more than half a row between two areas, such as C. Such a gap mostly holds a "+
-  tel op" line or a checkbox, which is no loss.
+  it. A count page has no ignored rows: the gaps between its areas hold a "+ tel op" line, the question text between
+  I and J, or blank paper, and are background.
 - **Splits:** the split of each gemeente in `split`, so the field detector is held out on the same gemeenten as the
   CRNN. The pages `check_areas` checks are marked `checked`, and training leaves them out.
 

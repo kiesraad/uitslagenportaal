@@ -81,10 +81,6 @@ def complete_pages(pages: list[dict]) -> set[tuple[str, int]]:
     return {page_key(page) for page in pages if not page["left_out"] and page["missed"] == "0"}
 
 
-MIN_UNLABELLED_GAP_SHARE = 0.5
-"""How high a gap between two count areas must be, as a share of their median height, to hold rows without a label."""
-
-
 def ignored_areas(
     page: dict,
     areas: list[tuple[str, Box]],
@@ -94,10 +90,11 @@ def ignored_areas(
     pitch: float | None = None,
     empty_tables: Sequence[Box] = (),
 ) -> list[Box]:
-    """Where the page has rows without an area, which training must not take for background."""
+    """Where a list page has rows without an area, which training must not take for background; a count page has
+    none."""
     if PageContent(page["content"]) in LIST_CONTENTS:
         return rows_past_list(page, areas, width, height, added, pitch) + list(empty_tables)
-    return gaps_between_counts(areas)
+    return []
 
 
 def row_pitch(areas: list[tuple[str, Box]]) -> float:
@@ -481,23 +478,6 @@ def count_areas(page: dict, areas: list[tuple[str, Box]]) -> list[tuple[str, Box
     """The areas of a count page made consistent within the page."""
     areas = without_overlaps(areas)
     return after_originals(areas) if page["model"] in PRINTED_ORIGINALS_MODELS else areas
-
-
-def gaps_between_counts(areas: list[tuple[str, Box]]) -> list[Box]:
-    """The gaps of more than MIN_UNLABELLED_GAP_SHARE of a row between consecutive count areas: rows printed for a
-    count without one in the 510b, such as C, or E.<list> rows without a printed label. The column of areas is the
-    width of the gap; the gap before E also holds the "+ tel op" line, which is no loss."""
-    boxes = sorted((box for _, box in areas), key=lambda box: box[1])
-    if len(boxes) < 2:
-        return []
-    row = float(np.median([h for _, _, _, h in boxes]))
-    left = min(x for x, _, _, _ in boxes)
-    right = max(x + w for x, _, w, _ in boxes)
-    return [
-        (left, a[1] + a[3], right - left, b[1] - a[1] - a[3])
-        for a, b in pairwise(boxes)
-        if b[1] - a[1] - a[3] > MIN_UNLABELLED_GAP_SHARE * row
-    ]
 
 
 def clear_of_areas(ignored: list[Box], areas: list[tuple[str, Box]]) -> list[Box]:

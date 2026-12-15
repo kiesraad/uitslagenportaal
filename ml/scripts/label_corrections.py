@@ -10,8 +10,8 @@ import numpy as np
 
 from pv_ocr.utils.ocr import DPI
 from pv_ocr.utils.pv_toc import LIST_CONTENTS, PageContent
-from pv_ocr.utils.vote_tables import Box
-from scripts.extract_crops import CANDIDATES_PER_TABLE, candidate_table
+from pv_ocr.utils.vote_tables import BLACK, Box, runs
+from scripts.extract_crops import CANDIDATES_PER_TABLE, PRINTED_ORIGINALS_MODELS, candidate_table
 from scripts.label_checks import page_failures
 
 
@@ -61,6 +61,9 @@ CELL_WIDTH_SHARE = 0.45
 """The width of the cell beside a box column that holds a row's printed label or number, as a share of the box width."""
 CELL_GAP_PIXELS = 2
 """How far the cell holding a printed label or number starts from the box column."""
+CELL_LINE_WIDTH_SHARE = 0.04
+"""The width of the strip next to a box column where the grey cell's row lines are looked for, as a share of the box
+width: narrow, as the printed label further right has edges of its own."""
 CELL_HEIGHT_BAND = (0.25, 0.75)
 """The `(start, end)` share of a row's height, around its middle, that the cell is measured over."""
 MIN_PRINTED_CONTRAST_SHARE = 0.5
@@ -80,6 +83,44 @@ MIN_EDGE_PROMINENCE = 3.0
 """How many times the median gradient a table's right border must reach to count as an edge."""
 MIN_EDGE_GRADIENT = 10.0
 """The lowest grey-level step per pixel that counts as a table's right border."""
+MIN_CELL_STEP = 8
+"""How many grey levels brighter than the grey label cell the digit boxes left of it are at least."""
+CELL_REACH_SHARE = 0.1
+"""How far either side of a candidate border the cell is compared with the digit boxes, as a share of the area width:
+short of the white lettering in a black label box."""
+MAX_BORDER_SHIFT_SHARE = 0.2
+"""How far the cell's border may lie from the areas' right side, as a share of their width."""
+MAX_BORDER_DEVIATION_PIXELS = 8
+"""How far a row's border may lie from the page's median shift before the median is used: skew moves it a few pixels."""
+DIGIT_BOXES = {"admitted-voters": (4,), "votes-cast": (4, 5), "differences": (3, 4)}
+"""How many digit boxes the printed grid of a count may have, by page content: templates print one more for some."""
+DIGIT_BOX_WIDTH_RANGE = (50, 80)
+"""The `(low, high)` width in pixels of a digit box: it follows the scan's scale."""
+MIN_LINE_CONTRAST = 5
+"""How many grey levels darker than its surroundings a grid line is at least, in the weakest row."""
+MAX_ABSENT_LINE_CONTRAST = 1.5
+"""The most contrast, in the median row, at a place where a grid line is taken to be absent."""
+LINE_MARGIN_PIXELS = 6
+"""How far either side of a line the grey level of its surroundings is read."""
+LINE_GAP_PIXELS = 3
+"""How far either side of a line its surroundings start, clear of the line's own width."""
+LINE_JITTER_PIXELS = 1
+"""How far a printed line may lie from where the grid's pitch puts it."""
+MAX_EXTRA_LINE_OFFSET_PIXELS = 5
+"""How far the line of a possible extra digit box may lie from where the fitted width puts it: an error of a pixel in
+the width adds up over the boxes."""
+BRIGHT_ROW_PERCENTILE = 65
+"""The percentile over a row's height that its grey level is read at beside the cell: handwriting is dark, paper not."""
+LABEL_STRIP_PIXELS = 12
+"""The width of the strip beside an area where the black label box's rows are looked for."""
+MIN_BLACK_BOX_SHARE = 0.6
+"""The lowest height of the total's black label box, as a share of its area, to be taken for the row's."""
+MAX_BLACK_BOX_SHARE = 1.5
+"""The highest height of the total's black label box, as a share of its area."""
+MAX_NARROW_TABLE_SHARE = 0.05
+"""How much narrower than its template a later table may be, as a share of the template's width."""
+MAX_TABLE_TOP_DEVIATION_ROWS = 1.5
+"""How many rows a later table's row may lie from the same row of the first table before it is moved there."""
 
 
 def column_x(boxes: list[Box], pitch: float, skewed: bool) -> Callable[[float], float]:
@@ -100,9 +141,9 @@ def column_x(boxes: list[Box], pitch: float, skewed: bool) -> Callable[[float], 
 def fitted_tops(
     gray: np.ndarray, x: float, width: float, start: float, pitch: float, height: float, count: int
 ) -> tuple[list[float], float]:
-    """The tops of `count` rows from `start` at about `pitch`, fitted to the horizontal box lines in the column, and
-    the pitch fitted: the pitch factor and shift of all rows that put most tops on a strong vertical gradient of the
-    column's row-mean grey level."""
+    """The tops of `count` rows from `start` at about `pitch`, fitted to the horizontal lines in the strip from `x` over
+    `width`, and the pitch fitted: the pitch factor and shift of all rows that put most tops on a strong vertical
+    gradient of the strip's row-mean grey level."""
     inset = round(LINE_STRIP_INSET_SHARE * width)
     strip = gray[:, max(round(x) + inset, 0): max(round(x + width) - inset, 0)]
     if strip.size == 0:
@@ -125,15 +166,28 @@ def fitted_tops(
     return [start + best_shift + i * best_pitch for i in range(count)], best_pitch
 
 
-def rows_below(gray: np.ndarray, boxes: list[Box], pitch: float, count: int, skewed: bool) -> list[Box]:
+def rows_below(
+    gray: np.ndarray,
+    boxes: list[Box],
+    pitch: float,
+    count: int,
+    skewed: bool,
+    lines_in_cell: bool = False,
+) -> list[Box]:
     """The boxes of `count` rows below a column's last box, at its median width and, on a skewed page, its skew; as
-    high as its median row, or as the pitch fitted if less."""
+    high as its median row, or as the pitch fitted if less. The row lines are looked for in the column, or in a strip
+    of the grey cell right of it if `lines_in_cell`, for boxes whose own lines are faint."""
     last = max(boxes, key=lambda box: box[1])
     width = float(np.median([w for _, _, w, _ in boxes]))
     height = float(np.median([h for _, _, _, h in boxes]))
     left = column_x(boxes, pitch, skewed)
     start = last[1] + pitch
-    tops, fitted = fitted_tops(gray, left(start), width, start, pitch, height, count)
+    if lines_in_cell:
+        tops, fitted = fitted_tops(
+            gray, left(start) + width + CELL_GAP_PIXELS, CELL_LINE_WIDTH_SHARE * width, start, pitch, height, count
+        )
+    else:
+        tops, fitted = fitted_tops(gray, left(start), width, start, pitch, height, count)
     row_height = min(height, fitted)
     return [(round(left(top)), round(top), round(width), round(row_height)) for top in tops]
 
@@ -213,7 +267,7 @@ def empty_count_rows(gray: np.ndarray, areas: list[tuple[str, Box]]) -> list[tup
     count = min(int(gap_rows), MAX_PRINTED_LISTS - max(numbers))
     if gap_rows < MIN_GAP_ROWS or count < 1:
         return []
-    boxes = rows_below(gray, [box for _, box in rows], pitch, count, skewed=True)
+    boxes = rows_below(gray, [box for _, box in rows], pitch, count, skewed=True, lines_in_cell=True)
     clear = [
         (f"E.{max(numbers) + 1 + index}", box)
         for index, box in enumerate(boxes)
@@ -420,6 +474,181 @@ def narrowed_tables(gray: np.ndarray, areas: list[tuple[str, Box]]) -> list[tupl
     return list(narrowed.items())
 
 
+def cell_border(profile: np.ndarray, first: int, last: int, reach: int) -> int | None:
+    """The first x from `first` to `last` where the grey label cell starts: the median of the `reach` columns before it
+    is MIN_CELL_STEP brighter than even the brightest of the `reach` columns from it on. `profile` is bright over the
+    rows, so a handwritten digit touching the cell leaves paper in it and is no cell."""
+    for x in range(max(first, reach), min(last, len(profile) - reach)):
+        if np.median(profile[x - reach: x]) - profile[x: x + reach].max() >= MIN_CELL_STEP:
+            return x
+    return None
+
+
+def border_shifts(gray: np.ndarray, areas: list[tuple[str, Box]]) -> list[int]:
+    """How far each area's right side moves to the left border of the grey label cell beside it, found per row so that
+    it follows the skew of a page that is not deskewed. A row that finds none, or one over MAX_BORDER_DEVIATION_PIXELS
+    from the median, takes the median; no area moves unless half of the rows agree with the median."""
+    width = float(np.median([w for _, (_, _, w, _) in areas]))
+    reach, limit = round(CELL_REACH_SHARE * width), round(MAX_BORDER_SHIFT_SHARE * width)
+    shifts = []
+    for _, (x, y, w, h) in areas:
+        profile = np.percentile(gray[y + h // 4: y + h - h // 4], BRIGHT_ROW_PERCENTILE, axis=0).astype(np.float32)
+        border = cell_border(profile, x + w - limit, x + w + limit, reach)
+        shifts.append(None if border is None else border - (x + w))
+    found = [shift for shift in shifts if shift is not None]
+    median = round(float(np.median(found))) if found else 0
+    agreeing = [shift for shift in found if abs(shift - median) <= MAX_BORDER_DEVIATION_PIXELS]
+    if len(agreeing) * 2 < len(areas):
+        return [0] * len(areas)
+    return [s if s is not None and abs(s - median) <= MAX_BORDER_DEVIATION_PIXELS else median for s in shifts]
+
+
+def line_contrast(gray: np.ndarray, y: int, h: int, first: int, last: int) -> np.ndarray:
+    """For each x from `first` to `last`, how much darker the column-mean grey level over the middle of the row is than
+    the columns LINE_GAP_PIXELS to LINE_MARGIN_PIXELS pixels to either side: a thin grid line stands out, a handwritten
+    stroke hardly."""
+    margin = LINE_MARGIN_PIXELS
+    column = gray[y + h // 8: y + h - h // 8, first - margin: last + margin + 1].mean(axis=0)
+    around = sum(np.roll(column, side * k) for k in range(LINE_GAP_PIXELS, margin + 1) for side in (-1, 1)) / (
+        2 * (margin - LINE_GAP_PIXELS + 1)
+    )
+    jitter = range(-LINE_JITTER_PIXELS, LINE_JITTER_PIXELS + 1)
+    return (around - np.minimum.reduce([np.roll(column, side) for side in jitter]))[margin:-margin]
+
+
+def line_contrasts(gray: np.ndarray, areas: list[tuple[str, Box]], rights: list[int], reach: int) -> list[np.ndarray]:
+    """The line contrast of each row from `reach` pixels left of its right border to the border, at most
+    LINE_JITTER_PIXELS off, indexed by x minus that start."""
+    jitter = range(-LINE_JITTER_PIXELS, LINE_JITTER_PIXELS + 1)
+    return [
+        np.maximum.reduce([np.roll(c, shift) for shift in jitter])
+        for c in (line_contrast(gray, y, h, right - reach, right) for (_, (_, y, _, h)), right in zip(areas, rights))
+    ]
+
+
+def digit_box_width(gray: np.ndarray, areas: list[tuple[str, Box]], rights: list[int], boxes: int) -> int | None:
+    """The width in pixels of the digit boxes of the printed grid left of the rows' right borders: the width at which
+    the grid's `boxes` lines stand out most, the weakest row counting so that handwriting over a line does not. None
+    unless the outer line and all but one of the others reach MIN_LINE_CONTRAST."""
+    low, high = DIGIT_BOX_WIDTH_RANGE
+    reach = boxes * high + 2 * LINE_JITTER_PIXELS
+    if min(rights) - reach < LINE_MARGIN_PIXELS or max(rights) + LINE_MARGIN_PIXELS >= gray.shape[1]:
+        return None
+    contrasts = line_contrasts(gray, areas, rights, reach)
+    best, best_strength = None, 0.0
+    for width in range(low, high + 1):
+        lines = np.min([[c[reach - k * width] for k in range(1, boxes + 1)] for c in contrasts], axis=0)
+        present = lines >= MIN_LINE_CONTRAST
+        if present[-1] and present.sum() >= boxes - 1 and lines.sum() > best_strength:
+            best, best_strength = width, float(lines.sum())
+    return best
+
+
+def digit_boxes(
+    gray: np.ndarray, areas: list[tuple[str, Box]], rights: list[int], counts: tuple[int, ...]
+) -> tuple[int, int] | None:
+    """The number of digit boxes and the width of each of the grid of a count page, one of `counts`. The width comes
+    from the fewest. A line one box further left, looked for up to MAX_EXTRA_LINE_OFFSET_PIXELS from where the
+    width puts it, that shows in every row adds a box; one clearly absent keeps the count; in between the grid is not
+    known. None where no grid is found."""
+    width = digit_box_width(gray, areas, rights, counts[0])
+    if width is None:
+        return None
+    if len(counts) == 1:
+        return counts[0], width
+    offset = MAX_EXTRA_LINE_OFFSET_PIXELS
+    reach = counts[1] * width + offset + LINE_JITTER_PIXELS
+    if min(rights) - reach < LINE_MARGIN_PIXELS:
+        return None
+    at = reach - counts[1] * width
+    extra = [c[at - offset: at + offset + 1].max() for c in line_contrasts(gray, areas, rights, reach)]
+    if min(extra) >= MIN_LINE_CONTRAST:
+        return counts[1], width
+    return (counts[0], width) if np.median(extra) < MAX_ABSENT_LINE_CONTRAST else None
+
+
+def gridded_count_areas(
+    gray: np.ndarray, areas: list[tuple[str, Box]], content: str, model: str
+) -> list[tuple[str, Box]]:
+    """The count areas of a page with their right side at the grey label cell's border and, where the printed digit
+    grid and its number of boxes are known, their left side at its outer line: the detectors put the box a fixed
+    distance left of the label, so it can end off the grid on either side. An area keeps its left side otherwise. A
+    model that prints the originals left of the grid keeps the fewest boxes, as their grid's line looks like one
+    more."""
+    if not areas or content not in DIGIT_BOXES:
+        return areas
+    shifts = border_shifts(gray, areas)
+    rights = [x + w + shift for (_, (x, _, w, _)), shift in zip(areas, shifts)]
+    counts = DIGIT_BOXES[content][:1] if model in PRINTED_ORIGINALS_MODELS else DIGIT_BOXES[content]
+    grid = digit_boxes(gray, areas, rights, counts)
+    lefts = [x if grid is None else right - grid[0] * grid[1] for (_, (x, _, _, _)), right in zip(areas, rights)]
+    return [(field, (left, y, right - left, h)) for (field, (_, y, _, h)), left, right in zip(areas, lefts, rights)]
+
+
+def total_on_black_box(gray: np.ndarray, areas: list[tuple[str, Box]]) -> list[tuple[str, Box]]:
+    """The areas with the total `E` put on the black label box beside it, as the detectors place it off its row by up to
+    half the row, up or down. An `E` with no black box of about its height beside it stays."""
+    fitted = []
+    for field, (x, y, w, h) in areas:
+        strip = gray[:, x + w + CELL_GAP_PIXELS: x + w + CELL_GAP_PIXELS + LABEL_STRIP_PIXELS]
+        if field == "E" and strip.size:
+            candidates = [
+                (top, bottom)
+                for top, bottom in runs(np.median(strip, axis=1) < BLACK)
+                if top < y + h and bottom > y and MIN_BLACK_BOX_SHARE * h <= bottom - top <= MAX_BLACK_BOX_SHARE * h
+            ]
+            if candidates:
+                top, bottom = max(candidates, key=lambda run: min(run[1], y + h) - max(run[0], y))
+                y, h = top, bottom - top
+        fitted.append((field, (x, y, w, h)))
+    return fitted
+
+
+def tables_at_first_top(areas: list[tuple[str, Box]]) -> list[tuple[str, Box]]:
+    """The areas with the rows of a later table that lie over MAX_TABLE_TOP_DEVIATION_ROWS from where the same row of
+    the first table is put there: the tables of a list stand side by side with their rows level, so a lone row the
+    detectors found at the subtotal (as the one candidate of a short second table) is moved up to its row. The tables
+    keep their x and height."""
+    tables = tables_of(areas)
+    if len(tables) < 2:
+        return areas
+    first = min(tables)
+    if len(tables[first]) < 2 or (pitch := own_pitch(areas)) is None:
+        return areas
+    reference = {(candidate_number(field) - 1) % CANDIDATES_PER_TABLE: box for field, box in tables[first]}
+    anchor, (_, anchor_top, _, anchor_height) = min(reference.items())
+
+    def row_top(row: int) -> float:
+        return reference[row][1] if row in reference else anchor_top + (row - anchor) * pitch
+
+    moved = {}
+    for table, rows in tables.items():
+        if table == first:
+            continue
+        expected = [row_top((candidate_number(field) - 1) % CANDIDATES_PER_TABLE) for field, _ in rows]
+        if (
+            float(np.median([abs(box[1] - top) for (_, box), top in zip(rows, expected)]))
+            > MAX_TABLE_TOP_DEVIATION_ROWS * pitch
+        ):
+            moved |= {
+                field: (x, round(top), w, round(anchor_height)) for (field, (x, _, w, _)), top in zip(rows, expected)
+            }
+    return [(field, moved.get(field, box)) for field, box in areas]
+
+
+def widened_tables(areas: list[tuple[str, Box]], templates: dict[int, TableTemplate]) -> list[tuple[str, Box]]:
+    """The areas with the rows of a later table that is narrower than its template by over MAX_NARROW_TABLE_SHARE at the
+    template's width: the detectors end a table whose right border is faint short, inside the digits written there."""
+    tables = tables_of(areas)
+    first = min(tables)
+    widened = {}
+    for table, rows in tables.items():
+        template = templates.get(table - first)
+        if template and np.median([w for _, (_, _, w, _) in rows]) < (1 - MAX_NARROW_TABLE_SHARE) * template.width:
+            widened |= {field: (x, y, round(template.width), h) for field, (x, y, _, h) in rows}
+    return [(field, widened.get(field, box)) for field, box in areas]
+
+
 def corrected_areas(
     page: dict,
     gray: np.ndarray,
@@ -439,7 +668,12 @@ def corrected_areas(
     if not labelled:
         return labelled, added
     if PageContent(page["content"]) not in LIST_CONTENTS:
-        return labelled + empty_count_rows(gray, labelled), added
+        fitted = (
+            labelled
+            if page["source"] == "hand"
+            else total_on_black_box(gray, gridded_count_areas(gray, labelled, page["content"], page["model"]))
+        )
+        return fitted + empty_count_rows(gray, fitted), added
     reference = median_contrast(gray, labelled, "left")
     past_list = printed_rows(gray, added, reference)
     # A row height is no pitch: the first row under a header is short.
@@ -450,6 +684,6 @@ def corrected_areas(
         past_list += missing_table_rows(gray, labelled + past_list, templates, step, reference)
     areas = labelled + past_list
     if page["source"] != "hand":
-        areas = narrowed_tables(gray, areas)
+        areas = widened_tables(narrowed_tables(gray, tables_at_first_top(areas)), templates)
     fields = {field for field, _ in past_list}
     return areas, [(field, box) for field, box in areas if field in fields]

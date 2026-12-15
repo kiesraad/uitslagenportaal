@@ -1036,8 +1036,8 @@ stages:
       size: 93334
     - path: data/area-labels.json
       hash: md5
-      md5: 83a4c491d7e46434d51c12420f0e889f
-      size: 1327696
+      md5: 5f0a0139f43efaf0624fbc2d5e7cebaf
+      size: 1938239
     - path: data/crops
       hash: md5
       md5: bf6eea875519266b6184258c6cb7fa31.dir
@@ -1063,16 +1063,16 @@ stages:
       size: 26643
     - path: scripts/field_labels.py
       hash: md5
-      md5: f69e5e442668a3d1b35c6c90ba29cdb4
-      size: 33081
+      md5: 9464c704cb59af66a02e0f4aa8a5c0be
+      size: 32107
     - path: scripts/label_checks.py
       hash: md5
       md5: b2d0e628ea208a0ff3ecd37b0525ce04
       size: 5918
     - path: scripts/label_corrections.py
       hash: md5
-      md5: 0aa0c8c3b7fb9f67fb3fc71b9b1a6bcb
-      size: 23983
+      md5: de3d998753bc2d56476d575872946bd8
+      size: 37417
     params:
       params.yaml:
         field_labels:
@@ -1080,8 +1080,8 @@ stages:
     outs:
     - path: data/field-labels
       hash: md5
-      md5: e8321f9223a31c38a51472a56258460e.dir
-      size: 4411628066
+      md5: b0655e63af9f288a9411347a13ecd26e.dir
+      size: 4411064097
       nfiles: 28642
   train_field_detector:
     cmd: python -m scripts.train_field_detector data/field-labels 
