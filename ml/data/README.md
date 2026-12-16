@@ -194,18 +194,49 @@ listing each page and its areas:
   the page's own rows is needed. Rows past the list whose number is not printed are dropped. `past_list` counts the
   rows the detectors found and numbered past the list; every row labelled this way counts off it, so rows that are
   labelled are not ignored, and a table the detectors placed or the template has, left without labels, is always
-  ignored. A later table the detectors made over 5% wider than the first is cut at its right border. On a votes-cast
-  page the `E.<list>` rows between the last one in the 510b and `E` are labelled where their `E.<list>` is printed.
+  ignored. A table with fewer than five 510b-labelled rows and further rows is moved onto its row lines (the detector's
+  rows below a short first row lie a few pixels high), where the lines are visible and the shift is at least 5 pixels.
+  The rows of a whole table from the template are snapped one by one to the row lines in their column, except its
+  first, where lines are clearly visible; without visible lines they lie level with the table before. A later table
+  the detectors made over 5% wider than the first is cut at its right border. Then a table over 10 pixels wider than
+  the narrowest table on its page is cut at a clear border near that width, and a table with no 510b-labelled row is
+  moved, its width kept, to the border of the grey number column at its left, where a clear edge lies within reach and
+  the move is at least 6 pixels. A table whose rows stop before its 25th is filled up to it where its bottom border,
+  the thick line under the 25th row, lies a pitch away per row, and most of the numbers beside the added rows are
+  printed; the rows are spread evenly from the last area to just above the border. A table with a 25th row and no
+  visible row lines is moved onto that border: the rows below the first move together by the distance from the row's
+  bottom to just above the border, between 10% and 12.5% of a row height, which corrects the detector's rows lying a
+  constant few pixels high there. On a votes-cast page the `E.<list>` rows between the last one in the 510b and `E`
+  are labelled where their `E.<list>` is printed.
   A detector-placed count area is then corrected per row: its right side moves to the left border of the grey or black
   label cell beside it (where that is found), its left side to the outer line of the printed digit grid, where the grid
   is found and its box count (4; for votes-cast 4 or 5; for differences 3 or 4) is clear from the line one box further
-  left, and the total `E` is put on its black label box. Pages where nothing is found keep their areas.
+  left, and the total `E` is put on its black label box. Pages where nothing is found keep their areas. A count page is
+  not deskewed, and its cell borders can lie on a tilted line that the detectors' boxes do not follow, or on pale
+  cells that the rows hardly show. On a count of five rows or more the line that the strip of cells votes for is
+  fitted to the printed lines at the borders; where the rows find under half of the cells, or their own borders lie
+  on a tilted line, the rows follow it, and so do the added `E.<list>` rows. `E` and `H` are put on their black label
+  boxes. The detectors' row pitch and first row may lie a few pixels off the printed rows, and the error builds up down
+  a block: the `E.<list>` rows and `E`, `F` and `G` are then spread evenly between the block's printed top border and
+  its bottom border, where both lie within 0.3 pitch of the rows' ends, are clear, move an end by over 4 pixels and put
+  more of the rows on a row line. Where the list goes on below its last row, only its top is kept and the pitch is
+  fitted to the row lines.
   Added rows are placed at the pitch fitted to the row lines; on a count page, which is not deskewed, they follow the
   skew of their column, and on a list page they take its median x. Rows without an area are `ignored`, and training
   paints them over, so they are not learnt as background: the remaining rows past the list's last candidate, down to
   the printed height (the rows of the longest table, 25 when the page has only one) where a detector stops short of
-  it. A count page has no ignored rows: the gaps between its areas hold a "+ tel op" line, the question text between
-  I and J, or blank paper, and are background.
+  it. The subtotal boxes stay background. A count page has no ignored rows: the gaps between its areas hold a "+ tel op"
+  line, the question text between I and J, or blank paper, and are background.
+- **List totals:** a list page's total box ("Totaal lijst") is labelled `L<list>-total`, class `count` (a `list` box
+  would be taken for the next candidate). It lies right of the only dark band across the page below the tables (black,
+  or grey on some templates such as Zaanstad and Lingewaard), on the band's height. Its right border is the nearer of
+  the end of the last vertical line in a chain of at least two, at most 2.3 digit boxes apart and from two digit boxes
+  right of the band, and the end of the top and bottom edge lines, where they agree. The box measures 3.5 to 7.2 of the
+  rows' digit boxes (4 or 5 boxes, or a plain box). Where the model prints the original count before it (Na14-2-B1), the
+  box takes the rows' width at the right, 7 to 8.5 digit boxes in all. A page where the band or border is not found
+  clearly, such as an Na14-2-B1 scan without printed cells, has none. A box over 10% off the median width of its
+  gemeente and model, where a stroke of handwriting or the page's margin stood for the border, is ignored instead. Pages
+  drawn by hand get it too. `copy_predictions.py` leaves it out of its entries.
 - **Splits:** the split of each gemeente in `split`, so the field detector is held out on the same gemeenten as the
   CRNN. The pages `check_areas` checks are marked `checked`, and training leaves them out.
 

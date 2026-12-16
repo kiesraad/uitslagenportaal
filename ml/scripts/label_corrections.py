@@ -2,10 +2,11 @@
 
 from collections import defaultdict
 from collections.abc import Callable, Sequence
-from itertools import pairwise
+from itertools import combinations, pairwise
 from pathlib import PurePosixPath
 from typing import NamedTuple
 
+import cv2
 import numpy as np
 
 from pv_ocr.utils.ocr import DPI
@@ -91,11 +92,59 @@ short of the white lettering in a black label box."""
 MAX_BORDER_SHIFT_SHARE = 0.2
 """How far the cell's border may lie from the areas' right side, as a share of their width."""
 MAX_BORDER_DEVIATION_PIXELS = 8
-"""How far a row's border may lie from the page's median shift before the median is used: skew moves it a few pixels."""
+"""How far a row's border may lie from the page's median shift before the median is used."""
+MIN_BORDER_ROWS = 5
+"""How many rows a count must have for a border line to be voted for or sloped; with fewer the borders lie level."""
+MIN_BORDER_DRIFT_PIXELS = 4
+"""How far the fitted border line must move over the areas for the page to count as tilted."""
+MAX_LINE_DEVIATION_PIXELS = 3
+"""How far a row's printed border line may lie from the fitted border line before that is used."""
+BORDER_LINE_REACH_PIXELS = 16
+"""How far either side of the voted border line a row's printed border line is looked for."""
+BORDER_SEARCH_SHARE = 0.45
+"""How far the border line is looked for either side of the areas' median right side, as a share of their width."""
+BORDER_VOTE_ROW_STEP_PIXELS = 4
+"""The step in pixels between the rows that vote for a border line."""
+BORDER_SKEW_STEPS = 41
+"""How many slopes, evenly spread over the MAX_SKEW_DEGREES either side, a border line is tried with."""
+BORDER_MEDIAN_PIXELS = 31
+"""The size of the median filter the page is smoothed with before border votes are read: it removes handwriting, text
+and thin lines and keeps the cells and boxes."""
+BORDER_VOTE_HALF_WIDTH_PIXELS = 2
+"""How many pixels either side of a place the smoothed page is compared at for a step."""
+MAX_BORDER_VOTE = 40
+"""The most one row votes for a border, in grey levels of step: a black box then weighs no more than a few cells."""
+MIN_BORDER_PROMINENCE = 8.0
+"""How many times the median of all lines' votes the best line must collect to be taken for the cells' border."""
+MIN_BORDER_LINE_SHARE = 0.9
+"""How strong, as a share of a printed line's peak, its side must be to count as the border's: the cell's border is a
+line some pixels wide."""
+MIN_LINE_AGREEMENT_SHARE = 0.75
+"""How many of the rows, as a share, must have a printed line within MAX_LINE_DEVIATION_PIXELS of the fitted border
+line for it to be used."""
+BLOCK_BORDER_REACH_SHARE = 0.3
+"""How far the top and bottom border of a block of count rows are looked for from where the rows put them, as a share
+of the row pitch."""
+MIN_BLOCK_LINE_CONTRAST = 8
+"""How many grey levels darker than the rows around it a horizontal line of the block is at least, in the median over
+the block's columns."""
+MIN_BLOCK_SHIFT_PIXELS = 4
+"""How far a block's first top or last bottom must lie from its border for the rows to be spread between the borders."""
+MIN_BLOCK_LINE_SHARE = 0.7
+"""How many of a block's row lines, as a share, must show under the rows where they would be spread."""
+MIN_ROW_FILL_SHARE = 0.9
+"""How much of the pitch the rows of a block must fill, as a share, for them to touch as the printed rows do."""
+BLOCK_LINE_TOLERANCE_PIXELS = 3
+"""How far a row line may lie from where the rows are spread."""
+BLACK_BOX_FIELDS = ("E", "H")
+"""The count fields printed beside a black label box."""
 DIGIT_BOXES = {"admitted-voters": (4,), "votes-cast": (4, 5), "differences": (3, 4)}
 """How many digit boxes the printed grid of a count may have, by page content: templates print one more for some."""
 DIGIT_BOX_WIDTH_RANGE = (50, 80)
 """The `(low, high)` width in pixels of a digit box: it follows the scan's scale."""
+MAX_BOX_WIDTH_SPREAD_PIXELS = 4
+"""How far a grid line may lie from where the common box width puts it, on a page whose borders lie on a line: its rows
+may print their boxes a pixel apart in width."""
 MIN_LINE_CONTRAST = 5
 """How many grey levels darker than its surroundings a grid line is at least, in the weakest row."""
 MAX_ABSENT_LINE_CONTRAST = 1.5
@@ -119,6 +168,45 @@ MAX_BLACK_BOX_SHARE = 1.5
 """The highest height of the total's black label box, as a share of its area."""
 MAX_NARROW_TABLE_SHARE = 0.05
 """How much narrower than its template a later table may be, as a share of the template's width."""
+MIN_LABELLED_ROWS = 5
+"""How many labelled rows a table needs for its rows to count as placed; the rows of a table with fewer are moved onto
+its row lines."""
+LINE_TOP_OFFSET_SHARE = 0.03
+"""How far above its line a row's top lies, as a share of the row height."""
+MIN_LINE_SHIFT_PIXELS = 5
+"""The smallest shift of a table onto its row lines that is made; less is within the fit's accuracy."""
+LINE_EDGE_SHARE = 0.5
+"""How strong a gradient must be, as a share of the strongest in its window, to belong to the same line."""
+MIN_LINE_SHARE = 0.2
+"""How strong a line must be, as a share of the median of the table's, for a row to be snapped to it."""
+MAX_SNAP_SHARE = 0.12
+"""How far a row's top may be moved to the line it is snapped to, as a share of the row height."""
+MIN_ALIGNMENT_PROMINENCE = 1.5
+"""How many times the mean score of all shifts the best shift of a table must score to be applied."""
+MIN_EDGE_MOVE_PIXELS = 6
+"""The smallest move of a table's side onto a printed edge that is made; less is within the edge's accuracy."""
+MIN_WIDTH_EXCESS_PIXELS = 10
+"""How much wider than the narrowest table a table must be for its right side to be looked for."""
+BORDER_REACH_SHARE = 0.4
+"""How far from a table's last row's bottom its border is looked for, as a share of the row height."""
+MAX_BORDER_LEVEL = 120.0
+"""The highest mean grey level of a row of pixels for it to be taken for a table's thick bottom border."""
+MIN_BORDER_MOVE_SHARE = 0.1
+"""The smallest move of a table's rows onto its bottom border that is made, as a share of the row height."""
+MAX_BORDER_MOVE_SHARE = 0.125
+"""The largest move of a table's rows onto its bottom border, as a share of the row height."""
+MAX_BORDER_PITCH_SHARE = 0.04
+"""How far the spacing of rows spread to a bottom border may differ from the pitch, as a share of it."""
+BORDER_GAP_SHARE = 0.05
+"""How far a table's last row's bottom lies above the darkest row of its bottom border, as a share of the row height."""
+NEAR_BEST_SHARE = 0.98
+"""How much of the best score a shift needs to count as good as the best."""
+MIN_SNAP_LINE_EDGE = 3.0
+"""The median strength, in grey levels, of the strongest lines in the windows a table's rows are snapped within, below
+which the table is taken for one printed without row lines."""
+MIN_LINE_EDGE = 0.6
+"""How strong, in grey levels, the lines at the best shift's row tops must be on average; a table printed without
+visible row lines gives only noise."""
 MAX_TABLE_TOP_DEVIATION_ROWS = 1.5
 """How many rows a later table's row may lie from the same row of the first table before it is moved there."""
 
@@ -138,19 +226,26 @@ def column_x(boxes: list[Box], pitch: float, skewed: bool) -> Callable[[float], 
     return lambda y: intercept + slope * y
 
 
+def line_edges(gray: np.ndarray, x: float, width: float) -> np.ndarray | None:
+    """The strength of a horizontal line at each y in the strip from `x` over `width`: the vertical gradient of its
+    row-mean grey level, taking the strongest within a pixel as a line may lie a pixel off a row top. None for an empty
+    strip."""
+    inset = round(LINE_STRIP_INSET_SHARE * width)
+    strip = gray[:, max(round(x) + inset, 0) : max(round(x + width) - inset, 0)]
+    if strip.size == 0:
+        return None
+    gradient = np.abs(np.convolve(strip.mean(axis=1), [1, 0, -1], mode="same"))
+    return np.maximum.reduce([np.roll(gradient, shift) for shift in (-1, 0, 1)])
+
+
 def fitted_tops(
     gray: np.ndarray, x: float, width: float, start: float, pitch: float, height: float, count: int
 ) -> tuple[list[float], float]:
     """The tops of `count` rows from `start` at about `pitch`, fitted to the horizontal lines in the strip from `x` over
     `width`, and the pitch fitted: the pitch factor and shift of all rows that put most tops on a strong vertical
     gradient of the strip's row-mean grey level."""
-    inset = round(LINE_STRIP_INSET_SHARE * width)
-    strip = gray[:, max(round(x) + inset, 0) : max(round(x + width) - inset, 0)]
-    if strip.size == 0:
+    if (edge := line_edges(gray, x, width)) is None:
         return [start + i * pitch for i in range(count)], pitch
-    gradient = np.abs(np.convolve(strip.mean(axis=1), [1, 0, -1], mode="same"))
-    # A line may lie a pixel off the row top.
-    edge = np.maximum.reduce([np.roll(gradient, shift) for shift in (-1, 0, 1)])
     shifts = np.arange(-MAX_TOP_SHIFT_SHARE * height, MAX_TOP_SHIFT_SHARE * height + 1)
     best_score, best_shift, best_pitch = -1.0, 0.0, pitch
     for factor in np.linspace(*PITCH_FACTOR_RANGE, PITCH_FACTOR_STEPS):
@@ -268,6 +363,17 @@ def empty_count_rows(gray: np.ndarray, areas: list[tuple[str, Box]]) -> list[tup
     if gap_rows < MIN_GAP_ROWS or count < 1:
         return []
     boxes = rows_below(gray, [box for _, box in rows], pitch, count, skewed=True, lines_in_cell=True)
+    if line := tilted_border_line(
+        [(y + h / 2, x + w, field.startswith("E.")) for field, (x, y, w, h) in areas],
+        MIN_SKEW_SPAN_ROWS * float(np.median([box[3] for _, box in rows])),
+    ):
+        # On a tilted page the rows follow the cells' border line, which the column of the labelled rows may not show.
+        boxes = [
+            (round(line(y + h / 2, True)) - w, y, w, h)
+            if abs(line(y + h / 2, True) - (x + w)) > MAX_LINE_DEVIATION_PIXELS
+            else (x, y, w, h)
+            for x, y, w, h in boxes
+        ]
     clear = [
         (f"E.{max(numbers) + 1 + index}", box)
         for index, box in enumerate(boxes)
@@ -355,7 +461,8 @@ def missing_table_rows(
 ) -> list[tuple[str, Box]]:
     """The rows of whole tables past the list, with no area at all, whose number is printed. Going on from the page's
     first table, a table follows one labelled to its 25th row: it lies beside it at the template's shift and width, at
-    the same row tops refined to the row lines in its own column."""
+    the same row tops refined to the row lines in its own column, and then each snapped to its own line where lines
+    are visible."""
     if not areas:
         return []
     list_name = areas[0][0].rsplit("-", 1)[0]
@@ -378,15 +485,30 @@ def missing_table_rows(
         tops, fitted = fitted_tops(gray, left, template.width, start, pitch, height, CANDIDATES_PER_TABLE)
         bottom = max(y + h for _, y, _, h in boxes) + SUBTOTAL_TOLERANCE_SHARE * pitch
         row_height = round(min(height, fitted))
-        rows = [
-            (
-                f"{list_name}-{table * CANDIDATES_PER_TABLE + 1 + i}",
-                (left, round(top), round(template.width), row_height),
-            )
-            for i, top in enumerate(tops)
-            if top + row_height <= bottom
-        ]
-        tables[table] = printed_rows(gray, rows, reference)
+        printed = []
+        # Without clear row lines the fitted tops are noise, and numbers may fall outside the rows they are fitted
+        # to: the table is also tried level with the one before it, and the placement with more printed rows kept.
+        alternatives = [tops]
+        if not lines_visible(gray, left, template.width, tops, height, MIN_SNAP_LINE_EDGE):
+            alternatives.append([start + i * pitch for i in range(CANDIDATES_PER_TABLE)])
+        for placed in alternatives:
+            snapped = line_snapped_tops(gray, left, template.width, placed, height)
+            rows = [
+                (
+                    f"{list_name}-{table * CANDIDATES_PER_TABLE + 1 + i}",
+                    (left, round(top), round(template.width), row_height),
+                )
+                for i, top in enumerate(placed)
+                if top + row_height <= bottom
+            ]
+            # Whether a row is printed is judged where the template puts it; the rows kept get their own lines.
+            kept = [
+                (field, (x, round(snapped[candidate_number(field) - table * CANDIDATES_PER_TABLE - 1]), w, h))
+                for field, (x, _, w, h) in printed_rows(gray, rows, reference)
+            ]
+            if len(kept) > len(printed):
+                printed = kept
+        tables[table] = printed
         added += tables[table]
     return added
 
@@ -437,20 +559,20 @@ def empty_table_boxes(
     ]
 
 
-def right_border(gray: np.ndarray, rows: list[Box], expected: float, width: float) -> int:
-    """The x of the table's right border: of the clear vertical edges in the column-mean grey level over the rows,
-    within MAX_EDGE_SHIFT_SHARE of the width from `expected`, the one nearest to it; `expected` without one."""
+def vertical_border(gray: np.ndarray, rows: list[Box], expected: float, width: float) -> int | None:
+    """The x of a table's left or right border: of the clear vertical edges in the column-mean grey level over the rows,
+    within MAX_EDGE_SHIFT_SHARE of the width from `expected`, the one nearest to it; None without one."""
     first = max(round(expected - MAX_EDGE_SHIFT_SHARE * width), 1)
     last = min(round(expected + MAX_EDGE_SHIFT_SHARE * width), gray.shape[1] - 2)
     top, bottom = min(y for _, y, _, _ in rows), max(y + h for _, y, _, h in rows)
     band = gray[max(top, 0) : bottom, first - 1 : last + 2]
     if band.shape[0] == 0 or band.shape[1] < 3:
-        return round(expected)
+        return None
     columns = band.mean(axis=0)
     gradient = np.abs(columns[2:] - columns[:-2])  # at x = first + index
     edges = np.flatnonzero(gradient >= max(MIN_EDGE_PROMINENCE * float(np.median(gradient)), MIN_EDGE_GRADIENT))
     if not len(edges):
-        return round(expected)
+        return None
     # The edge nearest to where the border should lie, as a stronger one may be the digits' box.
     return first + int(min(edges, key=lambda index: abs(first + index - expected)))
 
@@ -468,7 +590,8 @@ def narrowed_tables(gray: np.ndarray, areas: list[tuple[str, Box]]) -> list[tupl
         boxes = [box for _, box in rows]
         if table == first_table or np.median([w for _, _, w, _ in boxes]) <= MIN_WIDER_TABLE_RATIO * first:
             continue
-        right = right_border(gray, boxes, float(np.median([x for x, _, _, _ in boxes])) + first, first)
+        expected = float(np.median([x for x, _, _, _ in boxes])) + first
+        right = vertical_border(gray, boxes, expected, first) or round(expected)
         for field, (x, y, _, h) in rows:
             narrowed[field] = (x, y, right - x, h)
     return list(narrowed.items())
@@ -484,23 +607,157 @@ def cell_border(profile: np.ndarray, first: int, last: int, reach: int) -> int |
     return None
 
 
-def border_shifts(gray: np.ndarray, areas: list[tuple[str, Box]]) -> list[int]:
-    """How far each area's right side moves to the left border of the grey label cell beside it, found per row so that
-    it follows the skew of a page that is not deskewed. A row that finds none, or one over MAX_BORDER_DEVIATION_PIXELS
-    from the median, takes the median; no area moves unless half of the rows agree with the median."""
+def voted_border_line(gray: np.ndarray, areas: list[tuple[str, Box]]) -> Callable[[float], float] | None:
+    """The rough line the label cells' borders lie on, as the border's x at a y, seen over the whole strip of the areas
+    rather than in each row: the line within MAX_SKEW_DEGREES and BORDER_SEARCH_SHARE of the areas' width that most rows
+    vote for, each by how much brighter the page smoothed by a median filter is left of it than right of it. None unless
+    it beats the typical line by MIN_BORDER_PROMINENCE."""
+    width = float(np.median([w for _, (_, _, w, _) in areas]))
+    centre = round(float(np.median([x + w for _, (x, _, w, _) in areas])))
+    top, bottom = min(y for _, (_, y, _, _) in areas), max(y + h for _, (_, y, _, h) in areas)
+    margin, tilt = round(BORDER_SEARCH_SHARE * width), np.tan(np.radians(MAX_SKEW_DEGREES))
+    middle, drift = (top + bottom) / 2, round(tilt * (bottom - top) / 2)
+    reach = BORDER_VOTE_HALF_WIDTH_PIXELS
+    first = max(centre - margin - drift - reach, 0)
+    last = min(centre + margin + drift + reach + 1, gray.shape[1])
+    if top < 0 or bottom > gray.shape[0] or last - first < 2 * reach + 1:
+        return None
+    smooth = cv2.medianBlur(np.ascontiguousarray(gray[top:bottom, first:last]), BORDER_MEDIAN_PIXELS).astype(np.float32)
+    # votes[row, i]: the step at x = first + reach + i.
+    votes = np.clip(smooth[:, : -2 * reach] - smooth[:, 2 * reach :], 0, MAX_BORDER_VOTE)
+    rows = np.arange(0, bottom - top, BORDER_VOTE_ROW_STEP_PIXELS)
+    offsets = np.arange(centre - margin, centre + margin + 1)
+    best_votes, best_slope, best_offset, collected = -1.0, 0.0, 0, []
+    for slope in np.linspace(-tilt, tilt, BORDER_SKEW_STEPS):
+        along = np.round(slope * (rows + top - middle)).astype(int)
+        at = np.clip(offsets[None, :] + along[:, None] - first - reach, 0, votes.shape[1] - 1)
+        total = votes[rows[:, None], at].sum(axis=0)
+        collected.append(total)
+        if total.max() > best_votes:
+            best_votes, best_slope, best_offset = float(total.max()), float(slope), int(offsets[total.argmax()])
+    if best_votes < MIN_BORDER_PROMINENCE * float(np.median(collected)):
+        return None
+    return lambda y: best_offset + best_slope * (y - middle)
+
+
+def border_line(rows: list[tuple[float, float, bool]], span: float) -> Callable[[float, bool], float] | None:
+    """The line the label cells' borders lie on, as the border's x at a y, for `rows` of `(y, border, in_list)`: the
+    line that most borders lie within MAX_LINE_DEVIATION_PIXELS of, level or, with MIN_BORDER_ROWS rows, through two
+    borders at least `span` apart with a slope within MAX_SKEW_DEGREES, the flattest of equals. Its offset is the median
+    of the `E.<list>` rows and of the others each, as a template may start them apart. None without rows."""
+    if not rows:
+        return None
+    ys, borders, in_list = (np.array(column, dtype=float) for column in zip(*rows))
+    limit = np.tan(np.radians(MAX_SKEW_DEGREES))
+    candidates = [(0.0, border) for border in borders]
+    if len(rows) >= MIN_BORDER_ROWS:
+        candidates += [
+            (slope, borders[i] - slope * ys[i])
+            for i, j in combinations(range(len(rows)), 2)
+            if abs(ys[j] - ys[i]) >= span and abs(slope := (borders[j] - borders[i]) / (ys[j] - ys[i])) <= limit
+        ]
+    best_slope, best_offset, best_inliers = 0.0, float(np.median(borders)), -1
+    for slope, offset in sorted(candidates, key=lambda candidate: abs(candidate[0])):
+        inliers = int((np.abs(borders - slope * ys - offset) <= MAX_LINE_DEVIATION_PIXELS).sum())
+        if inliers > best_inliers:
+            best_slope, best_offset, best_inliers = slope, offset, inliers
+    inside = np.abs(borders - best_slope * ys - best_offset) <= MAX_LINE_DEVIATION_PIXELS
+    offsets = borders - best_slope * ys
+    pooled = float(np.median(offsets[inside]))
+    by_group = {
+        group: float(np.median(offsets[inside & (in_list == group)])) if (inside & (in_list == group)).any() else pooled
+        for group in (0, 1)
+    }
+    return lambda y, listed: by_group[int(listed)] + best_slope * y
+
+
+def tilted_border_line(rows: list[tuple[float, float, bool]], span: float) -> Callable[[float, bool], float] | None:
+    """The `border_line` of `rows` if it moves MIN_BORDER_DRIFT_PIXELS over them and at least MIN_LINE_AGREEMENT_SHARE
+    of the rows lie on it; None for a level line or a poor fit."""
+    if (line := border_line(rows, span)) is None:
+        return None
+    ys = [y for y, _, _ in rows]
+    on_line = sum(abs(border - line(y, listed)) <= MAX_LINE_DEVIATION_PIXELS for y, border, listed in rows)
+    drift = abs(line(max(ys), False) - line(min(ys), False))
+    return line if drift >= MIN_BORDER_DRIFT_PIXELS and on_line >= MIN_LINE_AGREEMENT_SHARE * len(rows) else None
+
+
+def border_line_near(gray: np.ndarray, y: int, h: int, expected: int) -> int | None:
+    """The x of the printed line nearest to `expected` within BORDER_LINE_REACH_PIXELS: of the stretches where the line
+    contrast reaches MIN_LINE_CONTRAST, the nearest, at the first x of it within MIN_BORDER_LINE_SHARE of its peak.
+    None without."""
+    first, last = expected - BORDER_LINE_REACH_PIXELS, expected + BORDER_LINE_REACH_PIXELS
+    if first < LINE_MARGIN_PIXELS or last + LINE_MARGIN_PIXELS >= gray.shape[1]:
+        return None
+    contrast = line_contrast(gray, y, h, first, last)
+    if not (stretches := runs(contrast >= MIN_LINE_CONTRAST)):
+        return None
+    start, end = min(stretches, key=lambda stretch: abs((stretch[0] + stretch[1]) / 2 - (expected - first)))
+    return first + start + int(np.argmax(contrast[start:end] >= MIN_BORDER_LINE_SHARE * contrast[start:end].max()))
+
+
+def border_shifts(gray: np.ndarray, areas: list[tuple[str, Box]]) -> tuple[list[int], bool]:
+    """How far each area's right side moves to the left border of the grey or black label cell beside it, and whether
+    the borders lay on a line. A row that finds a cell near its right side gives a border; a row that finds none, or
+    one over MAX_BORDER_DEVIATION_PIXELS from the median, takes the median. A count of MIN_BORDER_ROWS rows or more also
+    has the line its strip votes for fitted to the printed lines at the cells' borders. Where fewer than half of the
+    rows find a cell, or the rows' own borders lie on a line that is tilted, the line gives the borders: a row keeps its
+    own border, or else its printed line, where within MAX_LINE_DEVIATION_PIXELS of the fitted line, and takes the
+    line otherwise. Without borders no area moves."""
     width = float(np.median([w for _, (_, _, w, _) in areas]))
     reach, limit = round(CELL_REACH_SHARE * width), round(MAX_BORDER_SHIFT_SHARE * width)
-    shifts = []
-    for _, (x, y, w, h) in areas:
-        profile = np.percentile(gray[y + h // 4 : y + h - h // 4], BRIGHT_ROW_PERCENTILE, axis=0).astype(np.float32)
-        border = cell_border(profile, x + w - limit, x + w + limit, reach)
-        shifts.append(None if border is None else border - (x + w))
+    rights = [x + w for _, (x, _, w, _) in areas]
+    profiles = [
+        np.percentile(gray[y + h // 4 : y + h - h // 4], BRIGHT_ROW_PERCENTILE, axis=0).astype(np.float32)
+        for _, (_, y, _, h) in areas
+    ]
+    borders = [cell_border(profile, right - limit, right + limit, reach) for profile, right in zip(profiles, rights)]
+    shifts = [None if border is None else border - right for border, right in zip(borders, rights)]
     found = [shift for shift in shifts if shift is not None]
     median = round(float(np.median(found))) if found else 0
     agreeing = [shift for shift in found if abs(shift - median) <= MAX_BORDER_DEVIATION_PIXELS]
-    if len(agreeing) * 2 < len(areas):
-        return [0] * len(areas)
-    return [s if s is not None and abs(s - median) <= MAX_BORDER_DEVIATION_PIXELS else median for s in shifts]
+    level = (
+        [s if s is not None and abs(s - median) <= MAX_BORDER_DEVIATION_PIXELS else median for s in shifts]
+        if len(agreeing) * 2 >= len(areas)
+        else None
+    )
+    fallback = (level or [0] * len(areas), False)
+    if len(areas) < MIN_BORDER_ROWS or not (voted := voted_border_line(gray, areas)):
+        return fallback
+
+    centres = [y + h / 2 for _, (_, y, _, h) in areas]
+    in_list = [field.startswith("E.") for field, _ in areas]
+    lines = [border_line_near(gray, y, h, round(voted(centre))) for (_, (_, y, _, h)), centre in zip(areas, centres)]
+    span = MIN_SKEW_SPAN_ROWS * float(np.median([h for _, (_, _, _, h) in areas]))
+    points = [(c, p, g) for c, p, g in zip(centres, lines, in_list) if p is not None]
+    if not (fitted := border_line(points, span)):
+        return fallback
+    expected = [fitted(c, g) for c, g in zip(centres, in_list)]
+    on_line = [p is not None and abs(p - e) <= MAX_LINE_DEVIATION_PIXELS for p, e in zip(lines, expected)]
+    if sum(on_line) < MIN_LINE_AGREEMENT_SHARE * len(areas):
+        return fallback
+    if level is not None:
+        # The rows' own borders, where found, must lie on a tilted line, as they do on a tilted page.
+        near = [b for b, e in zip(borders, expected) if b is not None and abs(b - e) <= MAX_LINE_DEVIATION_PIXELS]
+        if tilted_border_line(points, span) is None or len(near) * 2 < len(found):
+            return fallback
+    # The borders found at black label boxes are sure: they must lie on the line, or another printed line was voted.
+    black = [
+        abs(b - e) <= MAX_LINE_DEVIATION_PIXELS
+        for b, e, profile in zip(borders, expected, profiles)
+        if b is not None and np.median(profile[b + reach // 2 : b + reach]) < BLACK
+    ]
+    if black and sum(black) * 2 < len(black):
+        return fallback
+    moved = [
+        border - r
+        if border is not None and abs(border - e) <= MAX_LINE_DEVIATION_PIXELS
+        else printed - r
+        if printed is not None and abs(printed - e) <= MAX_LINE_DEVIATION_PIXELS
+        else round(e) - r
+        for border, printed, e, r in zip(borders, lines, expected, rights)
+    ]
+    return moved, True
 
 
 def line_contrast(gray: np.ndarray, y: int, h: int, first: int, last: int) -> np.ndarray:
@@ -516,25 +773,37 @@ def line_contrast(gray: np.ndarray, y: int, h: int, first: int, last: int) -> np
     return (around - np.minimum.reduce([np.roll(column, side) for side in jitter]))[margin:-margin]
 
 
-def line_contrasts(gray: np.ndarray, areas: list[tuple[str, Box]], rights: list[int], reach: int) -> list[np.ndarray]:
+def line_contrasts(
+    gray: np.ndarray,
+    areas: list[tuple[str, Box]],
+    rights: list[int],
+    reach: int,
+    jitter_pixels: int = LINE_JITTER_PIXELS,
+) -> list[np.ndarray]:
     """The line contrast of each row from `reach` pixels left of its right border to the border, at most
-    LINE_JITTER_PIXELS off, indexed by x minus that start."""
-    jitter = range(-LINE_JITTER_PIXELS, LINE_JITTER_PIXELS + 1)
+    `jitter_pixels` off, indexed by x minus that start."""
+    jitter = range(-jitter_pixels, jitter_pixels + 1)
     return [
         np.maximum.reduce([np.roll(c, shift) for shift in jitter])
         for c in (line_contrast(gray, y, h, right - reach, right) for (_, (_, y, _, h)), right in zip(areas, rights))
     ]
 
 
-def digit_box_width(gray: np.ndarray, areas: list[tuple[str, Box]], rights: list[int], boxes: int) -> int | None:
+def digit_box_width(
+    gray: np.ndarray,
+    areas: list[tuple[str, Box]],
+    rights: list[int],
+    boxes: int,
+    jitter_pixels: int = LINE_JITTER_PIXELS,
+) -> int | None:
     """The width in pixels of the digit boxes of the printed grid left of the rows' right borders: the width at which
     the grid's `boxes` lines stand out most, the weakest row counting so that handwriting over a line does not. None
     unless the outer line and all but one of the others reach MIN_LINE_CONTRAST."""
     low, high = DIGIT_BOX_WIDTH_RANGE
-    reach = boxes * high + 2 * LINE_JITTER_PIXELS
+    reach = boxes * high + 2 * jitter_pixels
     if min(rights) - reach < LINE_MARGIN_PIXELS or max(rights) + LINE_MARGIN_PIXELS >= gray.shape[1]:
         return None
-    contrasts = line_contrasts(gray, areas, rights, reach)
+    contrasts = line_contrasts(gray, areas, rights, reach, jitter_pixels)
     best, best_strength = None, 0.0
     for width in range(low, high + 1):
         lines = np.min([[c[reach - k * width] for k in range(1, boxes + 1)] for c in contrasts], axis=0)
@@ -545,13 +814,17 @@ def digit_box_width(gray: np.ndarray, areas: list[tuple[str, Box]], rights: list
 
 
 def digit_boxes(
-    gray: np.ndarray, areas: list[tuple[str, Box]], rights: list[int], counts: tuple[int, ...]
+    gray: np.ndarray,
+    areas: list[tuple[str, Box]],
+    rights: list[int],
+    counts: tuple[int, ...],
+    jitter_pixels: int = LINE_JITTER_PIXELS,
 ) -> tuple[int, int] | None:
     """The number of digit boxes and the width of each of the grid of a count page, one of `counts`. The width comes
     from the fewest. A line one box further left, looked for up to MAX_EXTRA_LINE_OFFSET_PIXELS from where the
     width puts it, that shows in every row adds a box; one clearly absent keeps the count; in between the grid is not
     known. None where no grid is found."""
-    width = digit_box_width(gray, areas, rights, counts[0])
+    width = digit_box_width(gray, areas, rights, counts[0], jitter_pixels)
     if width is None:
         return None
     if len(counts) == 1:
@@ -572,26 +845,29 @@ def gridded_count_areas(
 ) -> list[tuple[str, Box]]:
     """The count areas of a page with their right side at the grey label cell's border and, where the printed digit
     grid and its number of boxes are known, their left side at its outer line: the detectors put the box a fixed
-    distance left of the label, so it can end off the grid on either side. An area keeps its left side otherwise. A
-    model that prints the originals left of the grid keeps the fewest boxes, as their grid's line looks like one
-    more."""
+    distance left of the label, so it can end off the grid on either side. An area keeps its left side otherwise. On a
+    page whose borders lie on a line the rows' boxes may differ a pixel in width, and the grid is looked for with that
+    spread. A model that prints the originals left of the grid keeps the fewest boxes, as their grid's line looks like
+    one more."""
     if not areas or content not in DIGIT_BOXES:
         return areas
-    shifts = border_shifts(gray, areas)
+    shifts, on_line = border_shifts(gray, areas)
     rights = [x + w + shift for (_, (x, _, w, _)), shift in zip(areas, shifts)]
     counts = DIGIT_BOXES[content][:1] if model in PRINTED_ORIGINALS_MODELS else DIGIT_BOXES[content]
     grid = digit_boxes(gray, areas, rights, counts)
+    if grid is None and on_line:
+        grid = digit_boxes(gray, areas, rights, counts, MAX_BOX_WIDTH_SPREAD_PIXELS)
     lefts = [x if grid is None else right - grid[0] * grid[1] for (_, (x, _, _, _)), right in zip(areas, rights)]
     return [(field, (left, y, right - left, h)) for (field, (_, y, _, h)), left, right in zip(areas, lefts, rights)]
 
 
 def total_on_black_box(gray: np.ndarray, areas: list[tuple[str, Box]]) -> list[tuple[str, Box]]:
-    """The areas with the total `E` put on the black label box beside it, as the detectors place it off its row by up to
-    half the row, up or down. An `E` with no black box of about its height beside it stays."""
+    """The areas with the totals `E` and `H` put on the black label box beside them, as the detectors place them off
+    their row by up to half the row, up or down. One with no black box of about its height beside it stays."""
     fitted = []
     for field, (x, y, w, h) in areas:
         strip = gray[:, x + w + CELL_GAP_PIXELS : x + w + CELL_GAP_PIXELS + LABEL_STRIP_PIXELS]
-        if field == "E" and strip.size:
+        if field in BLACK_BOX_FIELDS and strip.size:
             candidates = [
                 (top, bottom)
                 for top, bottom in runs(np.median(strip, axis=1) < BLACK)
@@ -602,6 +878,119 @@ def total_on_black_box(gray: np.ndarray, areas: list[tuple[str, Box]]) -> list[t
                 y, h = top, bottom - top
         fitted.append((field, (x, y, w, h)))
     return fitted
+
+
+def row_line_contrast(gray: np.ndarray, left: int, right: int, top: int, bottom: int) -> np.ndarray:
+    """For each y from `top` to `bottom`, how much darker the median grey level across `left` to `right` is than the
+    rows LINE_GAP_PIXELS to LINE_MARGIN_PIXELS pixels above and below: a printed row line stands out, handwriting over
+    part of the columns does not."""
+    margin = LINE_MARGIN_PIXELS
+    rows = np.median(gray[top - margin : bottom + margin + 1, left:right], axis=1)
+    around = sum(np.roll(rows, side * k) for k in range(LINE_GAP_PIXELS, margin + 1) for side in (-1, 1)) / (
+        2 * (margin - LINE_GAP_PIXELS + 1)
+    )
+    jitter = range(-LINE_JITTER_PIXELS, LINE_JITTER_PIXELS + 1)
+    return (around - np.minimum.reduce([np.roll(rows, side) for side in jitter]))[margin:-margin]
+
+
+def nearest_row_line(contrast: np.ndarray, first: int, y: float, spread: int) -> int | None:
+    """The y of the row line nearest to `y` within `spread`, if there is a clear one; `contrast` starts at `first`."""
+    low = max(round(y) - spread - first, 0)
+    window = contrast[low : max(round(y) + spread - first + 1, 0)]
+    peaks = [low + start + int(window[start:end].argmax()) for start, end in runs(window >= MIN_BLOCK_LINE_CONTRAST)]
+    return first + min(peaks, key=lambda peak: abs(peak + first - y)) if peaks else None
+
+
+def row_lines_under(contrast: np.ndarray, first: int, top: float, step: float, count: int) -> int:
+    """How many of `count` rows from `top` at `step` have a row line at their top, within the tolerance."""
+    return sum(
+        nearest_row_line(contrast, first, top + i * step, BLOCK_LINE_TOLERANCE_PIXELS) is not None for i in range(count)
+    )
+
+
+def row_pitch_on_lines(
+    contrast: np.ndarray, first: int, top: float, count: int, pitch: float, whole_pitch: int
+) -> float:
+    """The pitch within PITCH_FACTOR_RANGE of `pitch` that puts most of `count` rows from `top` on a row line, the
+    nearest to the pixel pitch `whole_pitch` of equals."""
+    steps = np.linspace(*PITCH_FACTOR_RANGE, PITCH_FACTOR_STEPS) * pitch
+    return max(steps, key=lambda step: (row_lines_under(contrast, first, top, step, count), -abs(step - whole_pitch)))
+
+
+def rows_between_borders(
+    gray: np.ndarray, rows: list[tuple[str, Box]], full_height: bool
+) -> list[tuple[str, Box]] | None:
+    """The `rows` of a block, top to bottom, spread evenly between the block's printed top and bottom border, so that
+    a small error in the pitch cannot build up. Rows keep their height, or take the pitch if `full_height`; None where
+    the borders are not clear, an end moves by MIN_BLOCK_SHIFT_PIXELS or less, or the new rows do not lie on more row
+    lines than the old.
+
+    A border is the row line nearest to the rows' end within BLOCK_BORDER_REACH_SHARE of the pitch. A list of rows with
+    a line one row below its bottom border goes on past its rows, so only its top is kept and the pitch is fitted to the
+    lines."""
+    count = len(rows)
+    left = min(x for _, (x, _, _, _) in rows) + CELL_GAP_PIXELS
+    right = max(x + w for _, (x, _, w, _) in rows) - CELL_GAP_PIXELS
+    first_top, last_bottom = rows[0][1][1], rows[-1][1][1] + rows[-1][1][3]
+    pitch = round((last_bottom - first_top) / count)
+    median_height = float(np.median([h for _, (_, _, _, h) in rows]))
+    reach = round(BLOCK_BORDER_REACH_SHARE * pitch)
+    first = first_top - reach - pitch - BLOCK_LINE_TOLERANCE_PIXELS
+    last = last_bottom + reach + pitch + BLOCK_LINE_TOLERANCE_PIXELS
+    if median_height < MIN_ROW_FILL_SHARE * pitch:
+        return None
+    if first < LINE_MARGIN_PIXELS or last + LINE_MARGIN_PIXELS >= gray.shape[0] or right <= left:
+        return None
+    contrast = row_line_contrast(gray, left, right, first, last)
+
+    top = nearest_row_line(contrast, first, first_top, reach)
+    bottom = nearest_row_line(contrast, first, last_bottom, reach)
+    if top is None:
+        return None
+    if bottom is not None and (
+        full_height
+        or nearest_row_line(contrast, first, bottom + (bottom - top) / count, BLOCK_LINE_TOLERANCE_PIXELS) is None
+    ):
+        step = (bottom - top) / count
+    elif full_height:
+        return None
+    else:
+        step = row_pitch_on_lines(contrast, first, top, count, (last_bottom - first_top) / count, pitch)
+
+    last_end = top + (count - 1) * step + step
+    if max(abs(top - first_top), abs(last_end - last_bottom)) <= MIN_BLOCK_SHIFT_PIXELS:
+        return None
+    lines = row_lines_under(contrast, first, top, step, count)
+    placed = sum(nearest_row_line(contrast, first, row[1][1], BLOCK_LINE_TOLERANCE_PIXELS) is not None for row in rows)
+    if lines < MIN_BLOCK_LINE_SHARE * count or lines <= placed:
+        return None
+    height = round(step) if full_height else min(round(median_height), round(step))
+    return [(field, (x, round(top + i * step), w, height)) for i, (field, (x, _, w, _)) in enumerate(rows)]
+
+
+def count_rows_on_lines(gray: np.ndarray, areas: list[tuple[str, Box]]) -> list[tuple[str, Box]]:
+    """The areas with the rows of each block of a votes-cast page spread between the block's borders: the `E.<list>`
+    rows, if they are numbered from 1 without a gap, and `E`, `F` and `G`, which fill their block."""
+    placed = dict(areas)
+    list_rows = sorted((row for row in areas if row[0].startswith("E.")), key=lambda row: row[1][1])
+    total_rows = sorted((row for row in areas if row[0] in ("E", "F", "G")), key=lambda row: row[1][1])
+    blocks = [
+        (list_rows, [f"E.{number}" for number in range(1, len(list_rows) + 1)], False),
+        (total_rows, ["E", "F", "G"], True),
+    ]
+    for rows, expected, full_height in blocks:
+        if len(rows) >= 2 and [field for field, _ in rows] == expected:
+            if spread := rows_between_borders(gray, rows, full_height):
+                placed.update(spread)
+    return [(field, placed[field]) for field, _ in areas]
+
+
+def count_page_areas(gray: np.ndarray, areas: list[tuple[str, Box]], content: str, model: str) -> list[tuple[str, Box]]:
+    """The areas of a detector-placed count page: right and left sides at the cells and the grid, `E` and `H` on their
+    black boxes, the printed `E.<list>` rows left out of the 510b added, and the rows of each block spread between its
+    borders."""
+    fitted = total_on_black_box(gray, gridded_count_areas(gray, areas, content, model))
+    return count_rows_on_lines(gray, fitted + empty_count_rows(gray, fitted))
 
 
 def tables_at_first_top(areas: list[tuple[str, Box]]) -> list[tuple[str, Box]]:
@@ -636,6 +1025,188 @@ def tables_at_first_top(areas: list[tuple[str, Box]]) -> list[tuple[str, Box]]:
     return [(field, moved.get(field, box)) for field, box in areas]
 
 
+def table_line_shift(gray: np.ndarray, rows: list[tuple[str, Box]]) -> int | None:
+    """How far to move a table's rows down to put their tops LINE_TOP_OFFSET_SHARE of the row height above the lines
+    most of them lie near, within MAX_TOP_SHIFT_SHARE of the row height; the table's first top is its border and does
+    not count. None without a clear best shift."""
+    x, width, height = (float(np.median([box[i] for _, box in rows])) for i in (0, 2, 3))
+    tops = np.array([box[1] for field, box in rows if candidate_number(field) % CANDIDATES_PER_TABLE != 1])
+    if (edge := line_edges(gray, x, width)) is None or len(tops) < 2:
+        return None
+    reach = round(MAX_TOP_SHIFT_SHARE * height)
+    shifts = np.arange(-reach, reach + 1)
+    scores = edge[np.clip(tops[None, :] + shifts[:, None], 0, len(edge) - 1)].sum(axis=1)
+    if scores.max() < MIN_ALIGNMENT_PROMINENCE * scores.mean() or scores.max() < MIN_LINE_EDGE * len(tops):
+        return None
+    # Of the shifts as good as the best, the one nearest to none.
+    return int(min(shifts[scores >= NEAR_BEST_SHARE * scores.max()], key=abs)) - round(LINE_TOP_OFFSET_SHARE * height)
+
+
+def lines_visible(
+    gray: np.ndarray, x: float, width: float, tops: list[float], height: float, floor: float = MIN_LINE_EDGE
+) -> bool:
+    """Whether the strip from `x` over `width` has row lines at the tops: the median over the rows after the first of
+    the strongest line within MAX_SNAP_SHARE of the row height of a top is at least `floor` grey levels."""
+    if (edge := line_edges(gray, x, width)) is None:
+        return False
+    reach = round(MAX_SNAP_SHARE * height)
+    strengths = [float(edge[max(round(top) - reach, 0) : round(top) + reach + 1].max(initial=0.0)) for top in tops[1:]]
+    return bool(strengths) and float(np.median(strengths)) >= floor
+
+
+def line_snapped_tops(gray: np.ndarray, x: float, width: float, tops: list[float], height: float) -> list[float]:
+    """The tops with all but the first moved onto the nearest row line in the strip from `x` over `width`, within
+    MAX_SNAP_SHARE of the row height, to LINE_TOP_OFFSET_SHARE of the row height above it: printed rows are not at an
+    even pitch, so each top follows its own line. The first top is the table's border and stays. All stay in a table
+    whose windows' strongest lines have a median under MIN_SNAP_LINE_EDGE, as one printed without row lines, and a top
+    stays whose window holds no line as strong as MIN_LINE_SHARE of that median."""
+    if (edge := line_edges(gray, x, width)) is None:
+        return tops
+    reach = round(MAX_SNAP_SHARE * height)
+    offset = round(LINE_TOP_OFFSET_SHARE * height)
+    windows = [(max(round(top) - reach, 0), min(round(top) + reach + 1, len(edge))) for top in tops[1:]]
+    strengths = [float(edge[first:last].max()) if last > first else 0.0 for first, last in windows]
+    if not strengths or (typical := float(np.median(strengths))) < MIN_SNAP_LINE_EDGE:
+        return tops
+    snapped = [tops[0]]
+    for top, (first, last), strength in zip(tops[1:], windows, strengths):
+        if strength < MIN_LINE_SHARE * typical:
+            snapped.append(top)
+            continue
+        # The middle of the strongest line, whose two edges a thick line shows apart.
+        window = edge[first:last]
+        strong = np.flatnonzero(window >= LINE_EDGE_SHARE * strength)
+        snapped.append(first + float(np.average(strong, weights=window[strong])) - offset)
+    return snapped
+
+
+def line_aligned_tables(gray: np.ndarray, areas: list[tuple[str, Box]], labelled: set[str]) -> list[tuple[str, Box]]:
+    """The areas with each table that has rows past the `labelled` ones and fewer than MIN_LABELLED_ROWS labelled ones
+    moved onto its row lines. The detector's rows below a short first row lie a few pixels off the printed ones; a table
+    with more labelled rows has that in the offset the rows past them move by, one with fewer has no such evidence."""
+    moved = {}
+    for rows in tables_of(areas).values():
+        count = sum(field in labelled for field, _ in rows)
+        if count < MIN_LABELLED_ROWS and count < len(rows):
+            shift = table_line_shift(gray, rows)
+            if shift is None or abs(shift) < MIN_LINE_SHIFT_PIXELS:
+                continue
+            # The first row keeps its top, under the table's border, and ends with the rows below it.
+            moved |= {
+                field: (x, y, w, h + shift)
+                if candidate_number(field) % CANDIDATES_PER_TABLE == 1
+                else (x, y + shift, w, h)
+                for field, (x, y, w, h) in rows
+            }
+    return [(field, moved.get(field, box)) for field, box in areas]
+
+
+def bottom_border(levels: np.ndarray, expected: int, reach: int) -> int | None:
+    """The y of the thick line nearest to `expected` within `reach`, the darkest row of the nearest run of rows at most
+    MAX_BORDER_LEVEL dark; None without one. A subtotal's line may lie further down."""
+    window = np.arange(max(expected - reach, 0), min(expected + reach, len(levels)))
+    dark = window[levels[window] <= MAX_BORDER_LEVEL]
+    if not len(dark):
+        return None
+    stretches = np.split(dark, np.flatnonzero(np.diff(dark) > 1) + 1)
+    run = min(stretches, key=lambda run: np.min(np.abs(run - expected)))
+    return int(run[np.argmin(levels[run])])
+
+
+def border_filled_rows(
+    gray: np.ndarray, areas: list[tuple[str, Box]], pitch: float, reference: float
+) -> list[tuple[str, Box]]:
+    """The rows left of each table past its last area, up to its 25th, where the table's bottom border lies where they
+    end: the thick line under the 25th row, found within BORDER_REACH_SHARE of the row height from where the rows at
+    `pitch` would end, dark enough (at most MAX_BORDER_LEVEL). The rows are spread evenly from the last area to
+    BORDER_GAP_SHARE of the row height above the border, at the last area's height, if that spacing is within
+    MAX_BORDER_PITCH_SHARE of `pitch`, and if the numbers beside most of them are printed."""
+    list_name = areas[0][0].rsplit("-", 1)[0]
+    added = []
+    for rows in tables_of(areas).values():
+        last = max(rows, key=lambda row: candidate_number(row[0]))
+        number = candidate_number(last[0])
+        count = table_end(number) - number
+        if not count:
+            continue
+        x, y, width, _ = last[1]
+        height = round(float(np.median([box[3] for _, box in rows])))
+        inset = round(LINE_STRIP_INSET_SHARE * width)
+        levels = gray[:, x + inset : x + width - inset].mean(axis=1)
+        border = bottom_border(levels, round(y + height + count * pitch), round(BORDER_REACH_SHARE * height))
+        if border is None:
+            continue
+        spacing = (border - round(BORDER_GAP_SHARE * height) - height - y) / count
+        if abs(spacing - pitch) > MAX_BORDER_PITCH_SHARE * pitch:
+            continue
+        new = [(f"{list_name}-{number + k}", (x, round(y + k * spacing), width, height)) for k in range(1, count + 1)]
+        # Most of their numbers must be printed: a template may print the last ones faint.
+        if median_contrast(gray, new, "left") >= MIN_PRINTED_CONTRAST_SHARE * reference:
+            added += new
+    return added
+
+
+def border_aligned_tables(gray: np.ndarray, areas: list[tuple[str, Box]]) -> list[tuple[str, Box]]:
+    """The areas with each table that has its 25th row and no visible row lines (`lines_visible`) moved onto the printed
+    table's bottom border, the thick line under that row (`bottom_border`). The row ends BORDER_GAP_SHARE of the row
+    height short of it. The move is clipped to MAX_BORDER_MOVE_SHARE and made if at least MIN_BORDER_MOVE_SHARE. The
+    rows below the first move together, as the detector's lie a constant few pixels high where no row lines are
+    visible; the first keeps its top."""
+    moved = {}
+    for rows in tables_of(areas).values():
+        last = max(rows, key=lambda row: candidate_number(row[0]))
+        if candidate_number(last[0]) % CANDIDATES_PER_TABLE:
+            continue
+        x, y, width, _ = last[1]
+        # The 25th row may run down to the subtotal, so its bottom is a row height below its top.
+        height = round(float(np.median([box[3] for _, box in rows])))
+        # MIN_LINE_EDGE, not the stricter MIN_SNAP_LINE_EDGE of the template: a stricter gate moved correct tables.
+        if lines_visible(gray, x, width, [box[1] for _, box in rows], height):
+            continue
+        inset = round(LINE_STRIP_INSET_SHARE * width)
+        border = bottom_border(
+            gray[:, x + inset : x + width - inset].mean(axis=1), y + height, round(BORDER_REACH_SHARE * height)
+        )
+        if border is None:
+            continue
+        move = border - round(BORDER_GAP_SHARE * height) - (y + height)
+        move = int(np.clip(move, -MAX_BORDER_MOVE_SHARE * height, MAX_BORDER_MOVE_SHARE * height))
+        if abs(move) >= MIN_BORDER_MOVE_SHARE * height:
+            moved |= {
+                field: (bx, by, bw, bh + move)
+                if candidate_number(field) % CANDIDATES_PER_TABLE == 1
+                else (bx, by + move, bw, bh)
+                for field, (bx, by, bw, bh) in rows
+            }
+    return [(field, moved.get(field, box)) for field, box in areas]
+
+
+def edge_aligned_tables(gray: np.ndarray, areas: list[tuple[str, Box]], labelled: set[str]) -> list[tuple[str, Box]]:
+    """The areas with each table moved onto its printed sides, where a clear vertical edge lies near enough. A table
+    with no `labelled` row is translated, its width kept, to the border of the grey number column at its left. A table
+    wider than the narrowest of the page's tables by MIN_WIDTH_EXCESS_PIXELS is cut at a border near that width, so one
+    the detectors made too wide gets its width and none is widened. Moves under MIN_EDGE_MOVE_PIXELS stay."""
+    tables = tables_of(areas)
+    widths = {index: float(np.median([w for _, (_, _, w, _) in rows])) for index, rows in tables.items()}
+    narrowest = min(widths.values())
+    moved = {}
+    for index, rows in tables.items():
+        boxes = [box for _, box in rows]
+        x, width = float(np.median([box[0] for box in boxes])), widths[index]
+        left = x
+        if not any(field in labelled for field, _ in rows):
+            edge = vertical_border(gray, boxes, x, width)
+            left = edge if edge is not None and abs(edge - x) >= MIN_EDGE_MOVE_PIXELS else x
+        new_width = width
+        if width - narrowest >= MIN_WIDTH_EXCESS_PIXELS:
+            right = vertical_border(gray, boxes, left + narrowest, narrowest)
+            if right is not None and width - (right - left) >= MIN_EDGE_MOVE_PIXELS:
+                new_width = right - left
+        if left != x or new_width != width:
+            moved |= {field: (round(left), y, round(new_width), h) for field, (_, y, _, h) in rows}
+    return [(field, moved.get(field, box)) for field, box in areas]
+
+
 def widened_tables(areas: list[tuple[str, Box]], templates: dict[int, TableTemplate]) -> list[tuple[str, Box]]:
     """The areas with the rows of a later table that is narrower than its template by over MAX_NARROW_TABLE_SHARE at the
     template's width: the detectors end a table whose right border is faint short, inside the digits written there."""
@@ -657,23 +1228,20 @@ def corrected_areas(
     pitch: float | None,
     templates: dict[int, TableTemplate],
 ) -> tuple[list[tuple[str, Box]], list[tuple[str, Box]]]:
-    """The page's areas, and the rows past the list among them, on the page as it is labelled. On a count page the
-    `E.<list>` rows left out of the 510b are added. On a list page the detectors' rows past the list with no printed
-    number are dropped; the unlabelled rows of a table, if the detectors found rows past the list, and whole tables the
-    template prints are added where their numbers are printed, if the page gives a pitch and does not forbid labelling
-    past the list; and the tables the
-    detectors made wider than the first are narrowed, except those drawn by hand. `past_list` is the rows the detector
-    found and numbered past the list; the rows added count off it all, as they lie where it would have them
-    ignored."""
+    """The page's areas, and the rows past the list among them, on the page as it is labelled. A count page gets the
+    `E.<list>` rows left out of the 510b. A list page loses the detectors' rows past the list with no printed number,
+    gains the unlabelled rows of its tables and the template's whole tables where their numbers are printed (given a
+    pitch, and unless it forbids labelling past the list), and has its tables moved, narrowed, cut, filled and aligned
+    to their printed lines and borders, except those drawn by hand.
+
+    `past_list` is the rows the detector found and numbered past the list; the rows added count off it all, as they
+    lie where it would have them ignored."""
     if not labelled:
         return labelled, added
     if PageContent(page["content"]) not in LIST_CONTENTS:
-        fitted = (
-            labelled
-            if page["source"] == "hand"
-            else total_on_black_box(gray, gridded_count_areas(gray, labelled, page["content"], page["model"]))
-        )
-        return fitted + empty_count_rows(gray, fitted), added
+        if page["source"] == "hand":
+            return labelled + empty_count_rows(gray, labelled), added
+        return count_page_areas(gray, labelled, page["content"], page["model"]), added
     reference = median_contrast(gray, labelled, "left")
     past_list = printed_rows(gray, added, reference)
     # A row height is no pitch: the first row under a header is short.
@@ -681,9 +1249,14 @@ def corrected_areas(
         # Without detector rows past the list, a row fitted below a table snaps onto its bottom border or subtotal.
         if labels_past_list(page):
             past_list += printed_rows(gray, unlabelled_table_rows(gray, labelled + past_list, step), reference)
+        if page["source"] != "hand":
+            past_list += border_filled_rows(gray, labelled + past_list, step, reference)
         past_list += missing_table_rows(gray, labelled + past_list, templates, step, reference)
     areas = labelled + past_list
     if page["source"] != "hand":
-        areas = widened_tables(narrowed_tables(gray, tables_at_first_top(areas)), templates)
+        areas = line_aligned_tables(gray, tables_at_first_top(areas), {field for field, _ in labelled})
+        areas = widened_tables(narrowed_tables(gray, areas), templates)
+        areas = border_aligned_tables(gray, areas)
+        areas = edge_aligned_tables(gray, areas, {field for field, _ in labelled})
     fields = {field for field, _ in past_list}
     return areas, [(field, box) for field, box in areas if field in fields]

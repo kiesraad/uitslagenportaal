@@ -17,7 +17,7 @@ import numpy as np
 from pv_ocr.utils.pv_toc import LIST_CONTENTS, PageContent
 from pv_ocr.utils.vote_tables import Box
 from scripts.extract_crops import CANDIDATES_PER_TABLE, candidate_table
-from scripts.field_labels import page_key
+from scripts.field_labels import TOTAL_SUFFIX, page_key
 from scripts.label_corrections import candidate_number
 
 MIN_PAIR_IOU = 0.4
@@ -155,6 +155,27 @@ def number_candidates(boxes: list[Box], named: dict[int, int]) -> dict[int, int]
     return numbers
 
 
+def without_totals(label: dict, prediction: dict) -> tuple[dict, dict]:
+    """The label and the prediction without a list's total box, which `field_labels` finds on its own and an entry
+    leaves out: the label's `L<list>-total` and the predicted boxes that match it."""
+    totals = [i for i, field in enumerate(label["fields"]) if field.endswith(TOTAL_SUFFIX)]
+    if not totals:
+        return label, prediction
+    total_boxes = [tuple(label["boxes"][i]) for i in totals]
+    matched = {
+        i
+        for i, (box, kind) in enumerate(zip(prediction["boxes"], prediction["classes"]))
+        if kind == label["classes"][totals[0]]
+        and any(box_iou(tuple(box), other) >= MIN_PAIR_IOU for other in total_boxes)
+    }
+    kept = [i for i in range(len(label["fields"])) if i not in totals]
+    kept_predicted = [i for i in range(len(prediction["boxes"])) if i not in matched]
+    return (
+        label | {key: [label[key][i] for i in kept] for key in ("boxes", "classes", "fields")},
+        prediction | {key: [prediction[key][i] for i in kept_predicted] for key in ("boxes", "classes")},
+    )
+
+
 def entry_for_page(
     tagged: dict, prediction: dict, label: dict, crop_fields: list[str], existing: dict | None
 ) -> tuple[dict, int]:
@@ -162,6 +183,7 @@ def entry_for_page(
     predictions cannot be copied. `existing` is the page's current hand entry, whose rotation and note carry over."""
     if not label["fields"]:
         raise Unnameable("the page has no labels")
+    label, prediction = without_totals(label, prediction)
     boxes = [tuple(box) for box in prediction["boxes"]]
     pairs = pair_boxes(boxes, prediction["classes"], [tuple(box) for box in label["boxes"]], label["classes"])
     names = {i: label["fields"][j] for i, j in pairs.items()}
