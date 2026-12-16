@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import timedelta
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
@@ -6,22 +6,27 @@ from django.utils import timezone
 
 from election.models import ElectionConfig, TimelineDate
 
+ELECTION_DAY_AGE_DAYS = 7
+"""How long ago the seeded election day is; well inside the three months an election stays visible."""
+
 TIMELINE_DATES = [
-    {"event": "csb_result_publish", "date": "2026-09-26T16:00:00"},
-    {"event": "csb_check", "date": "2026-09-26T09:00:00"},
-    {"event": "electoral_district_vote_count", "date": "2026-09-25T09:00:00"},
-    {"event": "municipality_vote_count", "date": "2026-09-24T09:00:00"},
-    {"event": "sb_vote_count", "date": "2026-09-23T20:00:00"},
+    {"event": "csb_result_publish", "date": (3, 16)},
+    {"event": "csb_check", "date": (3, 9)},
+    {"event": "electoral_district_vote_count", "date": (2, 9)},
+    {"event": "municipality_vote_count", "date": (1, 9)},
+    {"event": "sb_vote_count", "date": (0, 20)},
 ]
+"""Timeline of every seeded election. All seed dates are (days, hour) offsets from the election day, so a fresh seed
+is always visible."""
 
 WS2023_ELECTION_SEED = {
     "election": {
         "id": "AB2023",
         "label": "Waterschapsverkiezingen 2023",
         "category": "WS",
-        "date": "2026-09-23T08:00:00",
-        "issue_report_opens_at": "2026-09-23T10:00:00",
-        "issue_report_deadline": "2026-09-27T17:00:00",
+        "date": (0, 8),
+        "issue_report_opens_at": (0, 10),
+        "issue_report_deadline": (4, 17),
         "report_error_url": "https://www.kiesraad.nl/service/contact",
         "counting_info_url": "https://www.kiesraad.nl/verkiezingen",
         "voting_url": "https://www.kiesraad.nl/actueel/agenda",
@@ -36,9 +41,9 @@ PS2023_ELECTION_SEED = {
         "id": "PS2023",
         "label": "Provinciale Statenverkiezingen 2023",
         "category": "PS",
-        "date": "2026-09-23T08:00:00",
-        "issue_report_opens_at": "2026-09-23T10:00:00",
-        "issue_report_deadline": "2026-09-27T17:00:00",
+        "date": (0, 8),
+        "issue_report_opens_at": (0, 10),
+        "issue_report_deadline": (4, 17),
         "report_error_url": "https://www.kiesraad.nl/service/contact",
         "counting_info_url": "https://www.kiesraad.nl/verkiezingen",
         "voting_url": "https://www.kiesraad.nl/actueel/agenda",
@@ -53,9 +58,9 @@ GR2026_ELECTION_SEED = {
         "id": "GR2026",
         "label": "Gemeenteraadsverkiezingen 2026",
         "category": "GR",
-        "date": "2026-09-12T10:00:00",
-        "issue_report_opens_at": "2026-08-18T11:00:00",
-        "issue_report_deadline": "2026-09-12T10:00:00",
+        "date": (-11, 10),
+        "issue_report_opens_at": (-36, 11),
+        "issue_report_deadline": (-11, 10),
         "gh_counting_results_branch": "auto-tk2026-tel",
         "gh_exchange_branch": "auto-tk2026-uit",
     },
@@ -68,9 +73,9 @@ TK2025_ELECTION_SEED = {
         "id": "TK2025",
         "label": "Tweede Kamer Verkiezingen 2025",
         "category": "TK",
-        "date": "2026-09-12T10:00:00",
-        "issue_report_opens_at": "2026-08-18T11:00:00",
-        "issue_report_deadline": "2026-09-12T10:00:00",
+        "date": (-11, 10),
+        "issue_report_opens_at": (-36, 11),
+        "issue_report_deadline": (-11, 10),
         "gh_counting_results_branch": "auto-tk2025-tel",
         "gh_exchange_branch": "auto-tk2025-uit",
     },
@@ -81,9 +86,9 @@ EP2024_ELECTION_SEED = {
         "id": "EP2024",
         "label": "Europees Parlementsverkiezing 2024",
         "category": "EP",
-        "date": "2026-09-12T10:00:00",
-        "issue_report_opens_at": "2026-08-18T11:00:00",
-        "issue_report_deadline": "2026-09-12T10:00:00",
+        "date": (-11, 10),
+        "issue_report_opens_at": (-36, 11),
+        "issue_report_deadline": (-11, 10),
         "gh_counting_results_branch": "auto-ep2024-tel",
         "gh_exchange_branch": "auto-ep2024-uit",
     },
@@ -110,27 +115,22 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS("Seed completed."))
 
     def _seed_election(self, data):
+        today = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+        election_day = today - timedelta(days=ELECTION_DAY_AGE_DAYS)
+
+        def seed_date(offset):
+            days, hour = offset
+            return election_day + timedelta(days=days, hours=hour)
+
         for item in data:
             election_data = item["election"]
             election_config = ElectionConfig.objects.create(
                 identifier=election_data["id"],
                 category=election_data["category"],
                 label=election_data["label"],
-                date=timezone.make_aware(
-                    datetime.fromisoformat(
-                        election_data["date"],
-                    )
-                ),
-                issue_report_opens_at=timezone.make_aware(
-                    datetime.fromisoformat(
-                        election_data["issue_report_opens_at"],
-                    )
-                ),
-                issue_report_deadline=timezone.make_aware(
-                    datetime.fromisoformat(
-                        election_data["issue_report_deadline"],
-                    )
-                ),
+                date=seed_date(election_data["date"]),
+                issue_report_opens_at=seed_date(election_data["issue_report_opens_at"]),
+                issue_report_deadline=seed_date(election_data["issue_report_deadline"]),
                 report_error_url=election_data.get("report_error_url", ""),
                 counting_info_url=election_data.get("counting_info_url", ""),
                 voting_url=election_data.get("voting_url", ""),
@@ -141,6 +141,6 @@ class Command(BaseCommand):
                 TimelineDate.objects.create(
                     election_config=election_config,
                     event=date_data["event"],
-                    date=timezone.make_aware(datetime.fromisoformat(date_data["date"])),
+                    date=seed_date(date_data["date"]),
                 )
             self.stdout.write("Elections seeded")

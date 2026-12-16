@@ -412,7 +412,7 @@ Make sure to have the playwright Docker Compose running before running tests.
 You can bring it down afterwards, and keep it running while working on tests:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.playwright.yml up -d
+docker compose -f docker-compose.yml -f docker-compose.playwright.yml up -d --build
 docker compose -f docker-compose.yml -f docker-compose.playwright.yml down -v
 ```
 
