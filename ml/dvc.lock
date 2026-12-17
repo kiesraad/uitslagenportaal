@@ -1098,8 +1098,8 @@ stages:
       size: 4048
     - path: data/field-labels
       hash: md5
-      md5: d93c311c6b375a7421cfeb56a4f8f571.dir
-      size: 4412740541
+      md5: 0453ead35b5c00402eed38c1ef559fa1.dir
+      size: 4412771511
       nfiles: 28642
     - path: scripts/augment.py
       hash: md5
@@ -1111,8 +1111,8 @@ stages:
       size: 2964
     - path: scripts/train_field_detector.py
       hash: md5
-      md5: 89df2f21db93c1e1bce6c2df315d57a5
-      size: 16772
+      md5: 80b73659c42c1ee2875b698479319367
+      size: 17312
     params:
       params.yaml:
         field_labels.long-side: 1333
@@ -1131,6 +1131,6 @@ stages:
     outs:
     - path: data/models/field-detector
       hash: md5
-      md5: f77c085578aaf88e546ee41cda73f90e.dir
+      md5: dc0e21b9c1b9308c8627a72a4b2cdd1e.dir
       size: 113164265
       nfiles: 3
