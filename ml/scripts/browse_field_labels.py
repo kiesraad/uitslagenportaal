@@ -20,8 +20,8 @@ from PIL import Image
 
 SPLITS = ("train", "validate", "test")
 MIN_IOU = 0.8
-"""As `check_areas.MIN_IOU` and `train_field_detector.MIN_FIELD_IOU`, which this script cannot import, running outside
-the ml service."""
+"""As `check_areas.MIN_IOU`, which this script cannot import, running outside the ml service. FiftyOne matches on IoU
+only, so it is looser on the left and right edges than the edge match of `train_field_detector`."""
 
 
 def detections(
@@ -80,8 +80,8 @@ def load(name: str, labels_dir: Path, pages_csv: Path) -> fo.Dataset:
 
 def add_predictions(dataset: fo.Dataset, path: Path, labels_dir: Path):
     """Add the fields `field_errors.py` found as `predictions`, replacing those of an earlier file, with each page's
-    `missed` and `extra` counts at its IoU, to sort on; and match them to the areas at the IoU `check_areas` asks,
-    marking each box tp, fp or fn in `eval`; the match takes about 20 minutes for all pages."""
+    `missed` and `extra` counts by its edge match, to sort on; and match them to the areas at the IoU `check_areas`
+    asks, marking each box tp, fp or fn in `eval`; the match takes about 20 minutes for all pages."""
     for field in ("predictions", "missed", "extra"):
         if dataset.has_sample_field(field):
             dataset.clear_sample_field(field)

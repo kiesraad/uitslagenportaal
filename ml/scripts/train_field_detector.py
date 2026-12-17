@@ -17,7 +17,6 @@ from torch import nn
 from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 from torch.utils.data import DataLoader, WeightedRandomSampler
 from torchvision import tv_tensors
-from torchvision.ops import box_iou
 from torchvision.transforms import v2
 
 from pv_ocr.utils.field_detector import FIELD_CLASSES, MIN_FIELD_SCORE, FieldDetectionNetwork, page_tensor
@@ -32,9 +31,10 @@ MAX_TRANSLATE_SHARE = 0.03
 """How far a training page shifts, as a share of its width and height."""
 LOG_EVERY_STEPS = 50
 """The training loss is logged every so many steps, for progress during an epoch."""
-MIN_FIELD_IOU = 0.8
-"""How much a field found must overlap its area to count, as intersection over union: as `check_areas` asks; the edge
-error says how tight the matches are."""
+MAX_FIELD_EDGE_ERROR = 6.0
+"""How far, in pixels of the page as scaled for the model, the furthest edge of a field found may be from its area for
+it to count. Every edge weighs the same, unlike IoU, which lets the left and right edges of these wide fields be off
+about three times as far as the top and bottom ones."""
 JPEG_CHANCE = 0.3
 """The chance that a training page is saved as a JPEG first, for its compression artefacts."""
 JPEG_QUALITY_RANGE = (40, 90)
@@ -126,29 +126,31 @@ def sample_weights(labels: list[dict], hand_weight: float) -> list[float]:
 
 
 def matched_pairs(found: dict, target: dict) -> list[tuple[torch.Tensor, torch.Tensor]]:
-    """The fields found and the target areas they match, at MIN_FIELD_IOU and of the same class, each area taken by the
-    surest such field."""
+    """The fields found and the target areas they match: of the same class with no edge more than MAX_FIELD_EDGE_ERROR
+    off, each field in score order taking the untaken area its furthest edge is nearest to."""
     keep = found["scores"] >= MIN_FIELD_SCORE
     boxes, labels = found["boxes"][keep], found["labels"][keep]
     if not len(boxes) or not len(target["boxes"]):
         return []
-    overlaps = box_iou(boxes, target["boxes"])
-    overlaps[labels[:, None] != target["labels"][None, :]] = 0
+    edge_errors = (boxes[:, None, :] - target["boxes"][None, :, :]).abs().amax(-1)
+    edge_errors[labels[:, None] != target["labels"][None, :]] = math.inf
     pairs, taken = [], set()
     # Detections come sorted by score.
-    for box, row in zip(boxes, overlaps):
-        candidates = [(iou, i) for i, iou in enumerate(row.tolist()) if iou >= MIN_FIELD_IOU and i not in taken]
+    for box, row in zip(boxes, edge_errors):
+        candidates = [
+            (error, i) for i, error in enumerate(row.tolist()) if error <= MAX_FIELD_EDGE_ERROR and i not in taken
+        ]
         if candidates:
-            taken.add(index := max(candidates)[1])
+            taken.add(index := min(candidates)[1])
             pairs.append((box, target["boxes"][index]))
     return pairs
 
 
 @torch.inference_mode()
 def field_scores(model: FieldDetectionNetwork, loader: DataLoader, device: torch.device) -> dict[str, float]:
-    """Precision and recall of the areas found at MIN_FIELD_IOU, over all and per class, and their F1; and the median
-    and 95th percentile of the edge error of the matches: how far their furthest edge is off, in the pixels of the
-    pages as scaled for the model."""
+    """Precision and recall of the areas found within MAX_FIELD_EDGE_ERROR, over all and per class, and their F1; and
+    the median and 95th percentile of the edge error of the matches: how far their furthest edge is off, in the pixels
+    of the pages as scaled for the model."""
     model.eval()
     counts = Counter()
     edge_errors = []
