@@ -12,6 +12,9 @@ from mlflow.exceptions import MlflowException
 
 logger = logging.getLogger(__name__)
 
+STOP_FILE = "STOP"
+"""A file in a run's checkpoint directory that ends training after the current epoch, saving the best epoch so far."""
+
 
 def set_experiment(name: str):
     """Set the MLflow experiment; call it before the long work, so an unreachable server fails fast."""
@@ -55,3 +58,13 @@ def discard_stale_checkpoints(directory: Path, config: dict):
         shutil.rmtree(directory)
     directory.mkdir(parents=True, exist_ok=True)
     record.write_text(json.dumps(stamp))
+    # A stop file left behind must not end the new run at once.
+    (directory / STOP_FILE).unlink(missing_ok=True)
+
+
+def stop_requested(directory: Path) -> bool:
+    """Whether the stop file was put in `directory`, to end training before the next epoch."""
+    if (directory / STOP_FILE).exists():
+        logger.info("%s found, stopping", directory / STOP_FILE)
+        return True
+    return False

@@ -108,6 +108,14 @@ in `params.yaml`, chosen by a hash of the path so a rerun saves the same ones. I
 `split.blank`. The unsaved rows stay in the CSV, as `split` needs them. `x`, `y`, `width` and `height` are the area on
 the deskewed page, without the padding a crop adds.
 
+`pages.csv` lists each vote page detection ran on, so a field detector can be trained on whole pages:
+- `areas`: the crops it has in `crops.csv`.
+- `past_list`: rows found past the list's last candidate, which have no crop.
+- `missed`: fields without an area: rows in tables left out as short, or counts not found.
+- `rotation`: the degrees the upright page was turned by to deskew it (0 on count pages, which are not deskewed).
+- `estimated`: tables whose right border was estimated rather than found.
+- `left_out`: why the page has no crops, if so.
+
 Pages where the fields cannot be placed reliably are skipped, and a PV where many counts that are not 0 come out blank is
 left out: it was matched to the wrong stembureau, or holds pages of another model. A table found only as its header
 row is left out too. The detectors don't use the 510b, as they also run where there is none; `extract_crops` then
@@ -167,6 +175,135 @@ uv run ml/scripts/browse_crops.py --view n10-2-check --model N10-2 --content vot
 uv run ml/scripts/browse_crops.py --view n10-2-check
 uv run ml/scripts/browse_crops.py --view test-check --split test --written --take 500
 ```
+
+## field-labels
+
+The `field_labels` stage writes the pages the field detector is trained on to `field-labels/`, with `labels.json`
+listing each page and its areas:
+- **Pages:** every vote page with an area for every field the 510b has on it (`missed` 0 and not left out in
+  `pages.csv`). Each is written deskewed as `extract_crops` placed its areas, scaled to `field_labels.long-side`.
+- **Areas:** the rule-based detectors' areas, until a page is corrected by hand. A count area reaches 12% of the page
+  width left of its label box, as `CountFieldDetector` places it; many templates have no digit boxes to go by. Count
+  areas that overlap are cut at the middle, and on Na 14-2 Bijlage 1 each starts where most on its page do, past the
+  printed original. On a list page the rows past the list's last candidate are labelled as the next candidates where
+  the detectors find them like the labelled rows: at their pitch, with printed borders, and a whole table beside a
+  full one level with it. The rows of a table below its last area are labelled too, up to its 25th, and so is a whole
+  table past the list that has no area, where their candidate number is printed, found by contrast in the cell left of
+  the boxes; its position comes from the median offset and width of that column on at least two other pages of the
+  same gemeente and model that have it labelled, without failures or drawn by hand, and a pitch from the detectors or
+  the page's own rows is needed. Rows past the list whose number is not printed are dropped. `past_list` counts the
+  rows the detectors found and numbered past the list; every row labelled this way counts off it, so rows that are
+  labelled are not ignored, and a table the detectors placed or the template has, left without labels, is always
+  ignored. A table with fewer than five 510b-labelled rows and further rows is moved onto its row lines (the detector's
+  rows below a short first row lie a few pixels high), where the lines are visible and the shift is at least 5 pixels.
+  The rows of a whole table from the template are snapped one by one to the row lines in their column, except its
+  first, where lines are clearly visible; without visible lines they lie level with the table before. A later table
+  the detectors made over 5% wider than the first is cut at its right border. Then a table over 10 pixels wider than
+  the narrowest table on its page is cut at a clear border near that width, and a table with no 510b-labelled row is
+  moved, its width kept, to the border of the grey number column at its left, where a clear edge lies within reach and
+  the move is at least 6 pixels. A table whose rows stop before its 25th is filled up to it where its bottom border,
+  the thick line under the 25th row, lies a pitch away per row, and most of the numbers beside the added rows are
+  printed; the rows are spread evenly from the last area to just above the border. A table with a 25th row and no
+  visible row lines is moved onto that border: the rows below the first move together by the distance from the row's
+  bottom to just above the border, between 10% and 12.5% of a row height, which corrects the detector's rows lying a
+  constant few pixels high there. On a votes-cast page the `E.<list>` rows between the last one in the 510b and `E`
+  are labelled where their `E.<list>` is printed.
+  A detector-placed count area is then corrected per row, in four steps.
+
+  *Grid.* Its right side moves to the left border of the grey or black label cell beside it (where that is found), its
+  left side to the outer line of the printed digit grid, where the grid is found and its box count (4; for votes-cast 4
+  or 5; for differences 3 or 4) is clear from the line one box further left. The grid's lines are first sought in every
+  row; where that fails, on a page of at least 3 rows, the lines (faint or dashed ones too) count where they show in 70%
+  of the rows, and the line left of the grid in at most 20%. A grid that is a solid frame (contrast 20) with faint lines
+  between its boxes (0.8 on average) and none further left, of exactly one box count, is found as well, also on pages of
+  two rows. On an admitted-voters page a line one box further left makes the grid 5 boxes only if it shows in 70% of the
+  rows within 3 pixels of the pitch, is at least 1.5 times as dark as the grid's own lines (a solid frame, where they
+  are dotted or thin) and no line follows one box further. Otherwise it is of the original grid of a template that
+  prints the original and corrected counts side by side, and the grid stays 4 boxes.
+
+  *Original values (Na14-1).* Some Na14-1 print the original counts as typeset digits in a column left of the grid. A
+  grid of 5 boxes or more whose leftmost box holds ink in 70% of the rows and has a line under half as dark as the
+  others is that column, and loses it; where no grid is found otherwise, 4 lines in every row with such a box give it.
+
+  *Differences rows.* On a differences page each row's top and bottom go to the darkest ruled line within 0.4 of a row
+  height, if every one finds one; a ruled line is dark in 80% of the columns across the box, which a line of text is
+  not.
+
+  *Straight sides.* The left and the right sides of each block are put on one straight line, as tilted as the printed
+  grid lines left of the rows are (level without 5 lines found), except a side of a labelled row more than 12 pixels
+  off it; the added `E.<list>` rows always go on it.
+
+  The total `E` is put on its black label box. Pages where nothing is found keep their areas. A count page is
+  not deskewed, and its cell borders can lie on a tilted line that the detectors' boxes do not follow, or on pale
+  cells that the rows hardly show. On a count of five rows or more the line that the strip of cells votes for is
+  fitted to the printed lines at the borders; where the rows find under half of the cells, or their own borders lie
+  on a tilted line, the rows follow it, and so do the added `E.<list>` rows. `E` and `H` are put on their black label
+  boxes. The detectors' row pitch and first row may lie a few pixels off the printed rows, and the error builds up down
+  a block: the `E.<list>` rows and `E`, `F` and `G` are then spread evenly between the block's printed top border and
+  its bottom border, where both lie within 0.3 pitch of the rows' ends, are clear, move an end by over 4 pixels and put
+  more of the rows on a row line. Where the list goes on below its last row, only its top is kept and the pitch is
+  fitted to the row lines.
+  Added rows are placed at the pitch fitted to the row lines; on a count page, which is not deskewed, they follow the
+  skew of their column, and on a list page they take its median x. Rows without an area are `ignored`, and training
+  paints them over, so they are not learnt as background: the remaining rows past the list's last candidate, down to
+  the printed height (the rows of the longest table, 25 when the page has only one) where a detector stops short of
+  it. The subtotal boxes stay background. A count page has no ignored rows: the gaps between its areas hold a "+ tel op"
+  line, the question text between I and J, or blank paper, and are background.
+- **List totals:** a list page's total box ("Totaal lijst") is labelled `L<list>-total`, class `count` (a `list` box
+  would be taken for the next candidate). It lies right of the only band across the page, at least half its width, below
+  the tables and in the lower 40% of the page (it lies at 0.85 to 0.92): black, grey below 190, or else 35 grey levels
+  darker than the paper; the box is on the band's height. Its right border is the nearer of the end of the last vertical
+  line in a chain of at least two, at most 2.3 digit boxes apart and from two digit boxes right of the band, and the end
+  of the top and bottom edge lines, where they agree. It does not lie beyond the right edge of the page's right table by
+  more than 0.15 of a row's width (0.4 of the edge of the PDF's other two-table pages, for a page with one table, as
+  scans shift); where no border is found within that on a page with two tables, the box ends at the edge. A border only
+  found beyond it, as at a page's margin, makes the box unclear. The box measures 3.5 to 7.2 of the rows' digit boxes (4
+  or 5 boxes, or a plain box). Where the model prints the original count before it (Na14-2-B1), the box takes the rows'
+  width at the right, 7 to 8.5 digit boxes in all, with no fallback to the edge. A page where the band or border is not
+  found clearly, such as an Na14-2-B1 scan without printed cells, or a template whose band is a short bar (Haarlem,
+  Zandvoort), has none. A box that is unclear or over 10% off the median width of its gemeente and model is ignored
+  instead. A candidate page with none at all has the strip below its rows, across its right table, to the page's bottom
+  ignored too, so that a total there is not learnt as background; templates that print no total are ignored there for
+  nothing. Pages drawn by hand get it too.
+
+  `total-labels.json` lists, by page, the total box in page pixels as the field detector predicts it, for the pages
+  where the box is not found: `copy_predictions.py --totals-only` writes it for the pages tagged `copy-total`, and a plain
+  run adds the total of each page it copies there, leaving it out of the entry. `field_labels` takes it as
+  `L<list>-total` where it finds no clear total itself; a total found wins, and a page where the two differ is logged.
+- **Splits:** the split of each gemeente in `split`, so the field detector is held out on the same gemeenten as the
+  CRNN. The pages `check_areas` checks are marked `checked`, and training leaves them out.
+
+The count alone doesn't catch an area placed wrongly where the count is right, such as a table started a row high.
+`field_labels` checks each page the detectors placed (`label_checks.py`) and marks it `doubtful`, with why:
+- **List pages:** within each table, an area starting or ending off its column, of another height than the others,
+  or a step to the next row off the table's pitch, such as a last row that takes in the subtotal; a candidate below a
+  later one; an overlap.
+- **Count pages:** an area ending off the label boxes of its run of rows, of another height or width than the others,
+  or overlapping the next.
+
+Training leaves the doubtful pages out. Some are right, such as a row printed higher for a name on two lines; that
+costs a page, not a wrong label. `check_field_labels` draws contact sheets of them, many to an image, to look through
+quickly, and lists them in `doubtful.csv` by sheet and place:
+
+```bash
+docker compose exec ml python -m scripts.check_field_labels      # to data/field-label-checks
+```
+
+Browse the pages in FiftyOne to find wrong areas, and tag them, as with the crops:
+
+```bash
+uv run ml/scripts/browse_field_labels.py                         # http://localhost:5151
+uv run ml/scripts/browse_field_labels.py --view borders --estimated --take 200
+uv run ml/scripts/browse_field_labels.py --view doubtful --doubtful
+uv run ml/scripts/browse_field_labels.py --view hand --hand            # the pages of area-labels.json
+uv run ml/scripts/browse_field_labels.py --export-tags tagged-pages.json
+```
+
+`--export-tags` writes the tagged pages as `area-labels.json` takes them: the areas in the pixels of the page
+`extract_crops` rendered, turned by its `rotation`, with each field named. Correct the areas there and add the pages
+to `area-labels.json`; a page in it replaces what the detectors placed on it. A page drawn from scratch gives its model
+and content, and leaves out `rotation` when it is drawn upright. Its `past_list` rows are labelled where the detectors
+find them and ignored otherwise; `"label_past_list": false` ignores them all, for rows printed without a number.
 
 ## split
 
