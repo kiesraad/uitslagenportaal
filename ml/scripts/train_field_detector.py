@@ -36,7 +36,9 @@ MIN_FIELD_IOU = 0.8
 """How much a field found must overlap its area to count, as intersection over union: as `check_areas` asks; the edge
 error says how tight the matches are."""
 JPEG_CHANCE = 0.3
+"""The chance that a training page is saved as a JPEG first, for its compression artefacts."""
 JPEG_QUALITY_RANGE = (40, 90)
+"""The JPEG quality such a page is saved at."""
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +110,7 @@ class LabelledPages(torch.utils.data.Dataset):
 
 
 def collate_pages(batch: list[tuple[torch.Tensor, dict]]) -> tuple[list[torch.Tensor], list[dict]]:
+    """The pages and targets of a batch as two lists, as the detector takes pages of different sizes."""
     images, targets = zip(*batch)
     return list(images), list(targets)
 
@@ -224,7 +227,7 @@ def train(config: dict, root: Path, output: Path, jobs: int):
     # Pages the checks find doubtful are left out of both, as their areas may well be wrong.
     labels = [label for label in labels if not label["doubtful"]]
     train_labels = [label for label in labels if label["split"] == "train" and not label["checked"]]
-    validate_labels = [label for label in labels if label["split"] == "validate"]
+    validate_labels = [label for label in labels if label["split"] == "validate" and not label["checked"]]
     if config["validate-pages"] and len(validate_labels) > config["validate-pages"]:
         rng = np.random.default_rng(config["random-seed"])
         validate_labels = [

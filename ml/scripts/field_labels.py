@@ -57,11 +57,17 @@ def get_args():
     parser.add_argument("output")
     parser.add_argument("--hand-labels", help="The JSON-file of pages whose areas were drawn by hand")
     parser.add_argument("--checks", help="The JSON-file of `check_areas`, whose pages are marked")
+    parser.add_argument("--total-labels", help="The JSON-file of list totals copied from the field detector")
     return parser.parse_args()
 
 
 def page_key(row: dict) -> tuple[str, int]:
     return row["pdf"], int(row["page"])
+
+
+def total_field(fields: list[str]) -> str:
+    """The field of the total of a list page, named after the list of its first field."""
+    return f"{fields[0].rsplit('-', 1)[0]}{TOTAL_SUFFIX}"
 
 
 def field_class(field: str) -> str:
@@ -504,6 +510,16 @@ def clear_of_areas(ignored: list[Box], areas: list[tuple[str, Box]]) -> list[Box
 
 GREY_BAND_LEVEL = 190
 """Pixels below this, where none is black, count for the total band: some templates print it grey."""
+FAINT_BAND_CONTRAST = 35
+"""How much darker than the page's paper pixels must be, where none is below the levels above, to count for the
+band: a light grey one."""
+MIN_BAND_TOP_SHARE = 0.6
+"""How far down the page the band lies at least, as a share of its height; it lies at 0.85 to 0.92."""
+MAX_RIGHT_OVERSHOOT_SHARE = 0.15
+"""How far the total box's right border may lie right of the right table's on the same page, as a share of the rows'
+width; it lies within 0.1 of it, a page's margin further off."""
+MAX_REFERENCE_OVERSHOOT_SHARE = 0.4
+"""As `MAX_RIGHT_OVERSHOOT_SHARE`, for the right table of the PDF's other pages: the scans shift between pages."""
 MIN_BAND_ROW_SHARE = 0.4
 """The share of the page width that must be dark on a pixel row for it to be part of the band; its white text breaks
 the runs."""
@@ -540,6 +556,8 @@ TOTAL_WIDTH_RANGE = (3.5, 7.2)
 """The width of the total box, in digit boxes of the rows; 4 to 7 of the rows' size are printed."""
 TOTAL_WIDTH_WITH_ORIGINAL_RANGE = (7.0, 8.5)
 """As `TOTAL_WIDTH_RANGE` where an original count is printed before the box, which it then includes."""
+MIN_TOTAL_AGREEMENT_IOU = 0.5
+"""How much the total found on a page must overlap the one copied from the field detector, or they disagree."""
 MAX_TOTAL_WIDTH_DEVIATION_SHARE = 0.1
 """How far a total box's width may deviate from the median of its PDF, as a share of it; handwriting over the box can
 cut it short, and the page's margin can lengthen it."""
@@ -559,7 +577,8 @@ def longest_run(flags: np.ndarray, max_gap: int = 0) -> tuple[int, int]:
 def total_band(gray: np.ndarray, top: int, row_height: float) -> tuple[int, int, int, int] | None:
     """The top, bottom, left and right of the dark band that precedes a list's total box, the only one below `top`;
     None when there is none or several."""
-    for level in (BLACK, GREY_BAND_LEVEL):
+    paper = float(np.percentile(gray[::8, ::8], 90))
+    for level in (BLACK, GREY_BAND_LEVEL, paper - FAINT_BAND_CONTRAST):
         dark = gray[top:] < level
         found = []
         for start, end in runs(dark.sum(axis=1) >= MIN_BAND_ROW_SHARE * gray.shape[1]):
@@ -567,7 +586,10 @@ def total_band(gray: np.ndarray, top: int, row_height: float) -> tuple[int, int,
                 continue
             columns = dark[start:end].mean(axis=0) >= MIN_BAND_COLUMN_SHARE
             left, right = longest_run(columns, MAX_BREAK_PIXELS)
-            if right - left >= MIN_BAND_SPAN_SHARE * gray.shape[1]:
+            if (
+                right - left >= MIN_BAND_SPAN_SHARE * gray.shape[1]
+                and top + start >= MIN_BAND_TOP_SHARE * gray.shape[0]
+            ):
                 found.append((top + start, top + end, left, right))
         if found:
             return found[0] if len(found) == 1 else None
@@ -609,10 +631,16 @@ def total_right_borders(gray: np.ndarray, top: int, bottom: int, left: int, cell
     return ([min(grid + edge)] if grid + edge else []) + edge + ([grid_end] if grid_end else [])
 
 
-def list_total_box(gray: np.ndarray, areas: list[tuple[str, Box]], model: str) -> Box | None:
+def list_total_box(
+    gray: np.ndarray, areas: list[tuple[str, Box]], model: str, table_right: float | None = None, own: bool = True
+) -> tuple[Box, bool] | None:
     """The box of a list page's total ("Totaal lijst"): right of the dark band across the page below the tables, up to
     its right border, on the band's height. Where the model prints the original count before the box, only the width
-    of a row's boxes at the right is taken. None where the band or the border is not found clearly."""
+    of a row's boxes at the right is taken. `table_right` is where the right table's rows end, on this page if `own`,
+    else on the PDF's other pages; the border does not lie beyond it by more than the overshoot share of the rows'
+    width, and where no border is found on an own page the box ends at it. Returns the box and whether it is clear; a
+    box found only with a border beyond `table_right` is not, and is to be ignored. None where the band or the border
+    is not found."""
     boxes = [box for _, box in areas]
     row_height = float(np.median([h for _, _, _, h in boxes]))
     row_width = float(np.median([w for _, _, w, _ in boxes]))
@@ -623,37 +651,80 @@ def list_total_box(gray: np.ndarray, areas: list[tuple[str, Box]], model: str) -
     top, bottom, _, left = band
     printed = model in PRINTED_ORIGINALS_MODELS
     low, high = TOTAL_WIDTH_WITH_ORIGINAL_RANGE if printed else TOTAL_WIDTH_RANGE
-    wide_enough = [
+    found = [
         right
         for right in total_right_borders(gray, top, bottom, left, cell_width)
         if low * cell_width <= right - left <= high * cell_width
     ]
-    if not wide_enough:
+    borders, clear = found, True
+    if table_right is not None:
+        share = MAX_RIGHT_OVERSHOOT_SHARE if own else MAX_REFERENCE_OVERSHOOT_SHARE
+        borders = [right for right in found if right <= table_right + share * row_width]
+        # The printed original count leaves no clear border to fall back on where its box is blank.
+        if own and not printed and low * cell_width <= table_right - left <= high * cell_width:
+            borders.append(round(table_right))
+        if not borders:
+            borders, clear = found, False
+    if not borders:
         return None
-    right = wide_enough[0]
+    right = borders[0]
     left = round(right - row_width) if printed else left
-    return left, top, right - left, bottom - top
+    return (left, top, right - left, bottom - top), clear
 
 
-def with_totals(labels: list[dict]) -> list[dict]:
-    """The labels with each page's `total` box (in page pixels, popped) added as a field, unless its width is off the
-    median of the gemeente and model: a stroke of handwriting or the page's margin then stood for the border. Such a box
-    is ignored instead, so that training does not take it for background where other pages label it."""
+def is_list_page(page: dict) -> bool:
+    """Whether the page lists candidates, as against a count page."""
+    return PageContent(page["content"]) in LIST_CONTENTS
+
+
+def right_table_edge(areas: list[tuple[str, Box]]) -> float | None:
+    """Where the rows of the rightmost table end, of a page with more than one table; None for a page with one."""
+    tables = tables_of(areas)
+    if len(tables) < 2:
+        return None
+    return float(max(x + w for _, (x, _, w, _) in tables[max(tables)]))
+
+
+def box_iou(a: Box, b: Box) -> float:
+    width = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+    height = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+    overlap = max(width, 0) * max(height, 0)
+    return overlap / (a[2] * a[3] + b[2] * b[3] - overlap)
+
+
+def with_totals(labels: list[dict], supplied: dict[tuple[str, int], Box] | None = None) -> list[dict]:
+    """The labels with each page's `total` (a box in page pixels and whether it is clear, popped) added as a field,
+    unless it is not clear or its width is off the median of the gemeente and model: a stroke of handwriting or the
+    page's margin then stood for the border. Such a box is ignored instead, so that training does not take it for
+    background where other pages label it. `supplied` holds the totals copied from the field detector, in page pixels
+    by page: one stands where the page has no such box, and the box found wins where the two disagree. A candidate page
+    with no total at all gets its `total_strip`, below its rows and across its right table, ignored: training would
+    otherwise take a total there for background (harmless where a template prints none)."""
+    supplied = supplied or {}
     widths = defaultdict(list)
     for label in labels:
-        if label["total"]:
-            widths[template_key(label)].append(label["total"][2])
+        if label["total"] and label["total"][1]:
+            widths[template_key(label)].append(label["total"][0][2])
     for label in labels:
-        box = label.pop("total")
-        if box is None:
+        found = label.pop("total")
+        strip = label.pop("total_strip")
+        copied = supplied.get(page_key(label))
+        box = None
+        if found is not None:
+            median = float(np.median(widths[template_key(label)])) if found[1] else 0.0
+            if found[1] and abs(found[0][2] - median) <= MAX_TOTAL_WIDTH_DEVIATION_SHARE * median:
+                box = found[0]
+                if copied and box_iou(box, copied) < MIN_TOTAL_AGREEMENT_IOU:
+                    logger.warning("%s p%d: the total found and the one copied disagree", label["pdf"], label["page"])
+            elif not copied:
+                label["ignored"].append([round(v * label["scale"], 1) for v in found[0]])
+        box = box or copied
+        if box is None and strip:
+            label["ignored"].append([round(v * label["scale"], 1) for v in strip])
+        if box is None or not label["fields"]:
             continue
-        scaled = [round(v * label["scale"], 1) for v in box]
-        median = float(np.median(widths[template_key(label)]))
-        if abs(box[2] - median) > MAX_TOTAL_WIDTH_DEVIATION_SHARE * median:
-            label["ignored"].append(scaled)
-            continue
-        label["boxes"].append(scaled)
-        label["fields"].append(f"{label['fields'][0].rsplit('-', 1)[0]}{TOTAL_SUFFIX}")
+        label["boxes"].append([round(v * label["scale"], 1) for v in box])
+        label["fields"].append(total_field(label["fields"]))
         label["classes"].append(field_class(label["fields"][-1]))
     return labels
 
@@ -674,6 +745,8 @@ def label_pages(
     printed; the others are ignored. The total box of a list page, right of the band below its tables, is labelled
     as `L<list>-total`. A count page's `E.<list>` rows left out of the 510b are labelled where printed."""
     labels = []
+    edges = [right_table_edge(page["areas"]) for page in pages if page["areas"] and is_list_page(page)]
+    table_right = float(np.median([edge for edge in edges if edge])) if any(edges) else None
     with open_pdf(pdf_file(root / pdf)) as document:
         for page in pages:
             image = render_page(document[page["page"] - 1])
@@ -695,8 +768,18 @@ def label_pages(
             if labelled and PageContent(page["content"]) in LIST_CONTENTS:
                 reference = median_contrast(gray, labelled, "left")
                 empty = empty_table_boxes(gray, areas, placed, page_templates, pitch or own_pitch(areas), reference)
-            on_list_page = bool(labelled) and PageContent(page["content"]) in LIST_CONTENTS
-            total = list_total_box(gray, areas, page["model"]) if on_list_page else None
+            on_list_page = bool(labelled) and is_list_page(page)
+            total = None
+            if on_list_page:
+                edge = right_table_edge(areas)
+                total = list_total_box(gray, areas, page["model"], edge or table_right, own=edge is not None)
+            strip = None
+            if on_list_page and page["content"] == "candidate-votes":
+                tables = tables_of(areas)
+                left = min(x for _, (x, _, _, _) in tables[max(tables)])
+                right = max(x + w for _, (x, _, w, _) in tables[max(tables)])
+                top = max(y + h for _, (_, y, _, h) in areas)
+                strip = (left, top, right - left, height - top)
             scale = long_side / max(height, width)
             gray = cv2.resize(gray, (round(width * scale), round(height * scale)), interpolation=cv2.INTER_AREA)
             path = Path(pdf).with_suffix("") / f"p{page['page']}.jpg"
@@ -712,8 +795,10 @@ def label_pages(
                     "classes": [field_class(field) for field, _ in areas],
                     "fields": [field for field, _ in areas],
                     "ignored": [[round(v * scale, 1) for v in box] for box in ignored],
-                    # Page pixels; `with_totals` takes it out.
+                    # The total box in page pixels and whether it is clear; `with_totals` takes it out.
                     "total": total,
+                    # The strip below the rows, in page pixels, that `with_totals` ignores where there is no total.
+                    "total_strip": strip,
                     # What the checks find off in the labelled areas of a page the detectors placed, which training
                     # leaves out.
                     "doubtful": []
@@ -802,6 +887,11 @@ def main():
     args = get_args()
     root, crops, output = Path(args.dir), Path(args.crops), Path(args.output)
     by_pdf = pages_by_pdf(crops, Path(args.split), args.checks, args.hand_labels)
+    supplied = (
+        {page_key(total): tuple(total["total"]) for total in json.loads(Path(args.total_labels).read_text())}
+        if args.total_labels
+        else {}
+    )
     templates = table_templates([page for pages in by_pdf.values() for page in pages])
     output.mkdir(parents=True, exist_ok=True)
     pdfs = sorted(by_pdf)
@@ -819,7 +909,7 @@ def main():
             [by_pdf[pdf] for pdf in pdfs],
             [orientations.get(pdf) for pdf in pdfs],
         )
-        labels = with_totals([label for pdf_labels in found for label in pdf_labels])
+        labels = with_totals([label for pdf_labels in found for label in pdf_labels], supplied)
     (output / "labels.json").write_text(json.dumps(labels, indent=1))
     for split in SPLITS:
         logger.info("%s: %d pages", split, sum(label["split"] == split for label in labels))

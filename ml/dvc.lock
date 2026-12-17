@@ -1024,7 +1024,8 @@ stages:
   field_labels:
     cmd: python -m scripts.field_labels data/testdata data/orientations.json 
       data/crops data/split data/field-labels --hand-labels 
-      data/area-labels.json --checks data/area-checks.json
+      data/area-labels.json --checks data/area-checks.json --total-labels 
+      data/total-labels.json
     deps:
     - path: ../backend/pv_ocr/utils/vote_tables.py
       hash: md5
@@ -1036,8 +1037,8 @@ stages:
       size: 93334
     - path: data/area-labels.json
       hash: md5
-      md5: dc91d85cf30306a96dfc644cdd4e2f0e
-      size: 1957948
+      md5: aa5f9ef23e54fb34e806c9a882f231a6
+      size: 2024652
     - path: data/crops
       hash: md5
       md5: bf6eea875519266b6184258c6cb7fa31.dir
@@ -1057,22 +1058,26 @@ stages:
       md5: 23a80ab03482280600fa5664a17da167.dir
       size: 9105289502
       nfiles: 3938
+    - path: data/total-labels.json
+      hash: md5
+      md5: 3aee82933fda20dd034f1c18a3097235
+      size: 17072
     - path: scripts/extract_crops.py
       hash: md5
       md5: 83ca93db0c24edcacc31c04cd2cd2b39
       size: 26649
     - path: scripts/field_labels.py
       hash: md5
-      md5: 5007d98faa1632c3fd9cc64a5903b238
-      size: 41337
+      md5: 5e5e5b22b8c3286a96f518c25b0f7d52
+      size: 46622
     - path: scripts/label_checks.py
       hash: md5
       md5: b2d0e628ea208a0ff3ecd37b0525ce04
       size: 5918
     - path: scripts/label_corrections.py
       hash: md5
-      md5: 3a466fbd189e7370f9e40ab016e7c581
-      size: 71220
+      md5: 4536d9ba1de4701855fabd85c8fb9461
+      size: 90923
     params:
       params.yaml:
         field_labels:
@@ -1080,8 +1085,8 @@ stages:
     outs:
     - path: data/field-labels
       hash: md5
-      md5: d93c311c6b375a7421cfeb56a4f8f571.dir
-      size: 4412740541
+      md5: 0453ead35b5c00402eed38c1ef559fa1.dir
+      size: 4412771511
       nfiles: 28642
   train_field_detector:
     cmd: python -m scripts.train_field_detector data/field-labels 
@@ -1093,8 +1098,8 @@ stages:
       size: 4048
     - path: data/field-labels
       hash: md5
-      md5: b0655e63af9f288a9411347a13ecd26e.dir
-      size: 4411064097
+      md5: d93c311c6b375a7421cfeb56a4f8f571.dir
+      size: 4412740541
       nfiles: 28642
     - path: scripts/augment.py
       hash: md5
@@ -1112,8 +1117,8 @@ stages:
       params.yaml:
         field_labels.long-side: 1333
         train_field_detector:
-          epochs: 24
-          patience: 24
+          epochs: 32
+          patience: 32
           learning-rate: 0.0005
           weight-decay: 0.05
           warmup-ratio: 0.05
@@ -1126,6 +1131,6 @@ stages:
     outs:
     - path: data/models/field-detector
       hash: md5
-      md5: 6dcfee6ede1f9d1a9da6dd4046b21813.dir
+      md5: f77c085578aaf88e546ee41cda73f90e.dir
       size: 113164265
       nfiles: 3

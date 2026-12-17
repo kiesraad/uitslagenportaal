@@ -142,6 +142,19 @@ DIGIT_BOXES = {"admitted-voters": (4,), "votes-cast": (4, 5), "differences": (3,
 """How many digit boxes the printed grid of a count may have, by page content: templates print one more for some."""
 DIGIT_BOX_WIDTH_RANGE = (50, 80)
 """The `(low, high)` width in pixels of a digit box: it follows the scan's scale."""
+DIGIT_BOX_WIDTH_STEP = 0.5
+"""The step in pixels at which the width of a digit box is tried: the scan's pitch is not a whole number of pixels."""
+MIN_GRID_ROWS = 3
+"""How many rows a count page needs for the share of its rows with a line to tell the grid from handwriting."""
+MIN_GRID_ROW_SHARE = 0.7
+"""The share of a count page's rows in which a line must show for it to be taken as a line of the grid."""
+MAX_ABSENT_GRID_ROW_SHARE = 0.2
+"""The share of a count page's rows in which a line may show, one box left of the grid, for it to be absent: a
+template that prints a fifth box has its line there."""
+MAX_PITCH_ERROR_PIXELS = 3
+"""How far a grid line may lie from where the pitch puts it, up to the fifth box."""
+MIN_FRAME_CONTRAST_RATIO = 1.5
+"""How many times darker than the grid's own lines the solid frame line of a fifth box is at least."""
 MAX_BOX_WIDTH_SPREAD_PIXELS = 4
 """How far a grid line may lie from where the common box width puts it, on a page whose borders lie on a line: its rows
 may print their boxes a pixel apart in width."""
@@ -158,6 +171,29 @@ LINE_JITTER_PIXELS = 1
 MAX_EXTRA_LINE_OFFSET_PIXELS = 5
 """How far the line of a possible extra digit box may lie from where the fitted width puts it: an error of a pixel in
 the width adds up over the boxes."""
+MIN_INK_PIXELS = 30
+"""How many pixels darker than BLACK make a row's box inked, which a pen stroke or a typeset digit does."""
+MAX_ORIGINAL_LINE_RATIO = 0.5
+"""How much of the grid's own lines' contrast the line left of a column of printed original values has at most: it is
+no more than the strokes of their digits."""
+MIN_FRAME_LINE_CONTRAST = 20.0
+"""How dark, in the weakest row, the solid frame line at the left of a faintly gridded count is at least."""
+MIN_FAINT_LINE_CONTRAST = 0.8
+"""The mean contrast over the rows that a faint inner line of a framed grid has at least; paper has under 0.5."""
+MIN_RULED_COLUMN_SHARE = 0.8
+"""The share of the columns across a count box in which a pixel row must be darker than its surroundings for it to be a
+ruled line; the words of printed text leave gaps."""
+MAX_ROW_LINE_REACH_SHARE = 0.4
+"""How far a count row's top or bottom may lie from the printed row line it moves onto, as a share of its height."""
+ROW_HEIGHT_CHANGE_RANGE = (0.7, 1.3)
+"""The `(low, high)` share of its height that a count row may have after its top and bottom move onto row lines."""
+SLOPE_SEARCH_PIXELS = 24
+"""How far from the level line the printed grid lines are first sought, to find the slope of a tilted page."""
+SLOPE_REFINE_PIXELS = 12
+"""How far from the line of the slope found the printed grid lines are sought again, to refine it."""
+MAX_FITTED_EDGE_DEVIATION_PIXELS = 12
+"""How far a row's side may lie from its block's fitted line and still be put on it, as a row's own border search can
+miss by a few pixels; a row further off is no part of the block's column and keeps its own side."""
 BRIGHT_ROW_PERCENTILE = 65
 """The percentile over a row's height that its grey level is read at beside the cell: handwriting is dark, paper not."""
 LABEL_STRIP_PIXELS = 12
@@ -760,17 +796,24 @@ def border_shifts(gray: np.ndarray, areas: list[tuple[str, Box]]) -> tuple[list[
     return moved, True
 
 
+def surrounding_contrast(values: np.ndarray, axis: int = 0) -> np.ndarray:
+    """How much darker each grey level of a profile is than the levels LINE_GAP_PIXELS to LINE_MARGIN_PIXELS to either
+    side, the darkest of those LINE_JITTER_PIXELS around it: a thin line stands out."""
+    margin = LINE_MARGIN_PIXELS
+    around = sum(np.roll(values, side * k, axis) for k in range(LINE_GAP_PIXELS, margin + 1) for side in (-1, 1)) / (
+        2 * (margin - LINE_GAP_PIXELS + 1)
+    )
+    jitter = range(-LINE_JITTER_PIXELS, LINE_JITTER_PIXELS + 1)
+    return around - np.minimum.reduce([np.roll(values, side, axis) for side in jitter])
+
+
 def line_contrast(gray: np.ndarray, y: int, h: int, first: int, last: int) -> np.ndarray:
     """For each x from `first` to `last`, how much darker the column-mean grey level over the middle of the row is than
     the columns LINE_GAP_PIXELS to LINE_MARGIN_PIXELS pixels to either side: a thin grid line stands out, a handwritten
     stroke hardly."""
     margin = LINE_MARGIN_PIXELS
     column = gray[y + h // 8 : y + h - h // 8, first - margin : last + margin + 1].mean(axis=0)
-    around = sum(np.roll(column, side * k) for k in range(LINE_GAP_PIXELS, margin + 1) for side in (-1, 1)) / (
-        2 * (margin - LINE_GAP_PIXELS + 1)
-    )
-    jitter = range(-LINE_JITTER_PIXELS, LINE_JITTER_PIXELS + 1)
-    return (around - np.minimum.reduce([np.roll(column, side) for side in jitter]))[margin:-margin]
+    return surrounding_contrast(column)[margin:-margin]
 
 
 def line_contrasts(
@@ -829,15 +872,186 @@ def digit_boxes(
         return None
     if len(counts) == 1:
         return counts[0], width
-    offset = MAX_EXTRA_LINE_OFFSET_PIXELS
-    reach = counts[1] * width + offset + LINE_JITTER_PIXELS
-    if min(rights) - reach < LINE_MARGIN_PIXELS:
+    if (extra := near_line_contrasts(gray, areas, rights, width, counts[1])) is None:
         return None
-    at = reach - counts[1] * width
-    extra = [c[at - offset : at + offset + 1].max() for c in line_contrasts(gray, areas, rights, reach)]
     if min(extra) >= MIN_LINE_CONTRAST:
         return counts[1], width
     return (counts[0], width) if np.median(extra) < MAX_ABSENT_LINE_CONTRAST else None
+
+
+def shown_digit_boxes(
+    gray: np.ndarray,
+    areas: list[tuple[str, Box]],
+    rights: list[int],
+    counts: tuple[int, ...],
+    jitter_pixels: int = LINE_JITTER_PIXELS,
+) -> tuple[int, int] | None:
+    """The number of digit boxes, one of `counts`, and the width of each of a count page's printed grid, found where
+    the grid's lines show in MIN_GRID_ROW_SHARE of the rows and no line of a further box shows in over
+    MAX_ABSENT_GRID_ROW_SHARE, within MAX_EXTRA_LINE_OFFSET_PIXELS of where the pitch puts it. Faint or dashed lines and
+    handwriting over a line in a row do not hide the grid, as with `digit_boxes`, which wants them in every row. None
+    where no such grid is found, or a fifth box may be printed."""
+    low, high = DIGIT_BOX_WIDTH_RANGE
+    most = counts[-1]
+    if len(areas) < MIN_GRID_ROWS:
+        return None
+    reach = min((most + 1) * high + 2 * LINE_JITTER_PIXELS, min(rights) - LINE_MARGIN_PIXELS)
+    if reach < low or max(rights) + LINE_MARGIN_PIXELS >= gray.shape[1]:
+        return None
+    contrasts = np.array(line_contrasts(gray, areas, rights, reach, jitter_pixels))
+    row_share = (contrasts >= MIN_LINE_CONTRAST).mean(axis=0)
+    # The line of a further box is looked for within MAX_EXTRA_LINE_OFFSET_PIXELS: the pitch is not exact.
+    offset = MAX_EXTRA_LINE_OFFSET_PIXELS
+    near = np.maximum.reduce([np.roll(contrasts, shift, axis=1) for shift in range(-offset, offset + 1)])
+    near_share = (near >= MIN_LINE_CONTRAST).mean(axis=0)
+    strength = np.median(contrasts, axis=0)
+    best, best_strength = None, 0.0
+    for width in np.arange(low, high + DIGIT_BOX_WIDTH_STEP, DIGIT_BOX_WIDTH_STEP):
+        at = [reach - round(k * width) for k in range(1, most + 2)]
+        if at[-1] < offset:
+            continue
+        boxes = 0
+        while boxes <= most and row_share[at[boxes]] >= MIN_GRID_ROW_SHARE:
+            boxes += 1
+        if not counts[0] <= boxes <= most or near_share[at[boxes]] > MAX_ABSENT_GRID_ROW_SHARE:
+            continue
+        if (total := float(sum(strength[at[:boxes]]))) > best_strength:
+            best, best_strength = (boxes, float(width)), total
+    return best
+
+
+def near_line_contrasts(
+    gray: np.ndarray,
+    areas: list[tuple[str, Box]],
+    rights: list[int],
+    width: float,
+    boxes: int,
+    offset: int = MAX_EXTRA_LINE_OFFSET_PIXELS,
+) -> np.ndarray | None:
+    """For each row, the strongest line contrast within `offset` pixels of `boxes` boxes of `width` left of its right
+    border; None where that lies off the page."""
+    reach = round(boxes * width) + offset + LINE_JITTER_PIXELS
+    if min(rights) - reach < LINE_MARGIN_PIXELS:
+        return None
+    at = reach - round(boxes * width)
+    return np.array([c[at - offset : at + offset + 1].max() for c in line_contrasts(gray, areas, rights, reach)])
+
+
+def line_share_near(
+    gray: np.ndarray, areas: list[tuple[str, Box]], rights: list[int], width: float, boxes: int
+) -> float | None:
+    """The share of the rows with a line, MIN_LINE_CONTRAST dark, near the place of the `boxes`th box's line."""
+    near = near_line_contrasts(gray, areas, rights, width, boxes)
+    return None if near is None else float((near >= MIN_LINE_CONTRAST).mean())
+
+
+def line_strength(
+    gray: np.ndarray, areas: list[tuple[str, Box]], rights: list[int], width: float, boxes: int
+) -> float | None:
+    """The median over the rows of the line contrast within MAX_PITCH_ERROR_PIXELS of the `boxes`th box's line."""
+    near = near_line_contrasts(gray, areas, rights, width, boxes, MAX_PITCH_ERROR_PIXELS)
+    return None if near is None else float(np.median(near))
+
+
+def with_further_box(
+    gray: np.ndarray, areas: list[tuple[str, Box]], rights: list[int], grid: tuple[int, float]
+) -> tuple[int, float] | None:
+    """The `grid` with one box more where a template prints a fifth box: a line shows in MIN_GRID_ROW_SHARE of the rows
+    one box further left, at least MIN_FRAME_CONTRAST_RATIO times as dark as the grid's own lines, which are dotted or
+    thin where its frame is solid, and none follows one box further. Otherwise the line is of another grid, as in a
+    template that prints the original and the corrected counts side by side, whose right border is as dark as the
+    corrected grid's lines or is followed by more lines; `grid` stays then. None where a line shows one box left in
+    over MAX_ABSENT_GRID_ROW_SHARE of the rows without filling MIN_GRID_ROW_SHARE, or the lines cannot be looked for."""
+    boxes, width = grid
+    near = line_share_near(gray, areas, rights, width, boxes + 1)
+    if near is None or MAX_ABSENT_GRID_ROW_SHARE < near < MIN_GRID_ROW_SHARE:
+        return None
+    if near < MIN_GRID_ROW_SHARE:
+        return grid
+    beyond = line_share_near(gray, areas, rights, width, boxes + 2)
+    strengths = [line_strength(gray, areas, rights, width, k) for k in range(1, boxes + 2)]
+    if beyond is None or None in strengths or beyond > MAX_ABSENT_GRID_ROW_SHARE:
+        return grid
+    return (boxes + 1, width) if strengths[-1] >= MIN_FRAME_CONTRAST_RATIO * np.median(strengths[:-1]) else grid
+
+
+def inked_share(gray: np.ndarray, areas: list[tuple[str, Box]], rights: list[int], width: float, box: int) -> float:
+    """The share of the rows with ink in the `box`th box of `width` left of their right border, clear of its lines."""
+    inked = []
+    for (_, (_, y, _, h)), right in zip(areas, rights):
+        left, end = (
+            round(right - box * width) + LINE_MARGIN_PIXELS,
+            round(right - (box - 1) * width) - LINE_MARGIN_PIXELS,
+        )
+        cell = gray[y + h // 4 : y + h - h // 4, max(left, 0) : max(end, 0)]
+        inked.append(int((cell < BLACK).sum()) > MIN_INK_PIXELS)
+    return float(np.mean(inked))
+
+
+def original_values_grid(
+    gray: np.ndarray, areas: list[tuple[str, Box]], rights: list[int], counts: tuple[int, ...]
+) -> tuple[int, float] | None:
+    """The fewest boxes of the grid of a template that prints the original counts in a column left of it, as the
+    Na14-1 of some gemeenten does: the lines of that many boxes show in every row, as `digit_box_width` wants, and the
+    box left of them holds ink in MIN_GRID_ROW_SHARE of the rows, the printed value. The column's own line can look like
+    the line of one more box, so the grid is not left to its count. Only where no other search finds a grid; None where
+    the lines or the ink are missing."""
+    for jitter in (LINE_JITTER_PIXELS, MAX_BOX_WIDTH_SPREAD_PIXELS):
+        if (width := digit_box_width(gray, areas, rights, counts[0], jitter)) is not None:
+            if inked_share(gray, areas, rights, width, counts[0] + 1) >= MIN_GRID_ROW_SHARE:
+                return counts[0], width
+    return None
+
+
+def without_original_values(
+    gray: np.ndarray, areas: list[tuple[str, Box]], rights: list[int], grid: tuple[int, float]
+) -> tuple[int, float]:
+    """The `grid` of five boxes or more without its leftmost where that holds the printed original values of an Na14-1
+    that prints them left of the grid: it holds ink in MIN_GRID_ROW_SHARE of the rows and its line is under
+    MAX_ORIGINAL_LINE_RATIO of the contrast of the others, where a fifth box has a solid frame or as dark a line."""
+    boxes, width = grid
+    strengths = [line_strength(gray, areas, rights, width, k) for k in range(1, boxes + 1)]
+    if boxes < 5 or None in strengths:
+        return grid
+    weak = strengths[-1] < MAX_ORIGINAL_LINE_RATIO * float(np.median(strengths[:-1]))
+    return (boxes - 1, width) if weak and inked_share(gray, areas, rights, width, boxes) >= MIN_GRID_ROW_SHARE else grid
+
+
+def framed_digit_boxes(
+    gray: np.ndarray, areas: list[tuple[str, Box]], rights: list[int], counts: tuple[int, ...]
+) -> tuple[int, float] | None:
+    """The number of digit boxes, one of `counts`, and the width of each of a grid that is a solid frame with faint
+    lines between its boxes, as some scans print or lose them: a line at least MIN_FRAME_LINE_CONTRAST in every row
+    where the boxes end, a faint line (MIN_FAINT_LINE_CONTRAST on average) at each box before it, and no line of a
+    further box. None unless exactly one count fits."""
+    low, high = DIGIT_BOX_WIDTH_RANGE
+    offset = MAX_EXTRA_LINE_OFFSET_PIXELS
+    reach = min((counts[-1] + 1) * high + offset, min(rights) - LINE_MARGIN_PIXELS)
+    if reach < counts[0] * low or max(rights) + LINE_MARGIN_PIXELS >= gray.shape[1]:
+        return None
+    contrasts = np.array(line_contrasts(gray, areas, rights, reach))
+    fits = []
+    for boxes in counts:
+        best = None
+        for width in np.arange(low, high + DIGIT_BOX_WIDTH_STEP, DIGIT_BOX_WIDTH_STEP):
+            at = [reach - round(k * width) for k in range(1, boxes + 2)]
+            if at[-1] < offset:
+                continue
+            frame = contrasts[:, at[boxes - 1]].min()
+            inner = [contrasts[:, i].mean() for i in at[: boxes - 1]]
+            further = (
+                contrasts[:, at[boxes] - offset : at[boxes] + offset + 1].max(axis=1) >= MIN_LINE_CONTRAST
+            ).mean()
+            if (
+                frame >= MIN_FRAME_LINE_CONTRAST
+                and min(inner, default=1.0) >= MIN_FAINT_LINE_CONTRAST
+                and further <= MAX_ABSENT_GRID_ROW_SHARE
+                and (best is None or frame > best[0])
+            ):
+                best = (float(frame), (boxes, float(width)))
+        if best:
+            fits.append(best[1])
+    return fits[0] if len(fits) == 1 else None
 
 
 def gridded_count_areas(
@@ -847,8 +1061,8 @@ def gridded_count_areas(
     grid and its number of boxes are known, their left side at its outer line: the detectors put the box a fixed
     distance left of the label, so it can end off the grid on either side. An area keeps its left side otherwise. On a
     page whose borders lie on a line the rows' boxes may differ a pixel in width, and the grid is looked for with that
-    spread. A model that prints the originals left of the grid keeps the fewest boxes, as their grid's line looks like
-    one more."""
+    spread, and where that finds none the grid is sought by `shown_digit_boxes`, except for a model that prints the
+    originals left of the grid, which keeps the fewest boxes, as their grid's line looks like one more."""
     if not areas or content not in DIGIT_BOXES:
         return areas
     shifts, on_line = border_shifts(gray, areas)
@@ -857,7 +1071,25 @@ def gridded_count_areas(
     grid = digit_boxes(gray, areas, rights, counts)
     if grid is None and on_line:
         grid = digit_boxes(gray, areas, rights, counts, MAX_BOX_WIDTH_SPREAD_PIXELS)
-    lefts = [x if grid is None else right - grid[0] * grid[1] for (_, (x, _, _, _)), right in zip(areas, rights)]
+    if grid is not None and len(counts) == 1 and model not in PRINTED_ORIGINALS_MODELS:
+        grid = with_further_box(gray, areas, rights, grid)
+    shown = None
+    if grid is None and model not in PRINTED_ORIGINALS_MODELS:
+        grid = shown_digit_boxes(gray, areas, rights, counts)
+        if grid is None:
+            grid = shown_digit_boxes(gray, areas, rights, counts, MAX_BOX_WIDTH_SPREAD_PIXELS)
+        shown = grid
+    if grid is None:
+        grid = original_values_grid(gray, areas, rights, counts)
+    if grid is None and model not in PRINTED_ORIGINALS_MODELS:
+        grid = framed_digit_boxes(gray, areas, rights, counts)
+    elif model not in PRINTED_ORIGINALS_MODELS:
+        grid = without_original_values(gray, areas, rights, grid)
+    lefts = []
+    for (_, (x, _, _, _)), right in zip(areas, rights):
+        left = x if grid is None else round(right - grid[0] * grid[1])
+        # A grid only the lenient search finds moves a side that lies off it by more than the lines' accuracy.
+        lefts.append(x if shown and abs(left - x) < MIN_EDGE_MOVE_PIXELS else left)
     return [(field, (left, y, right - left, h)) for (field, (_, y, _, h)), left, right in zip(areas, lefts, rights)]
 
 
@@ -881,30 +1113,41 @@ def total_on_black_box(gray: np.ndarray, areas: list[tuple[str, Box]]) -> list[t
 
 
 def row_line_contrast(gray: np.ndarray, left: int, right: int, top: int, bottom: int) -> np.ndarray:
-    """For each y from `top` to `bottom`, how much darker the median grey level across `left` to `right` is than the
-    rows LINE_GAP_PIXELS to LINE_MARGIN_PIXELS pixels above and below: a printed row line stands out, handwriting over
-    part of the columns does not."""
+    """For each y from `top` to `bottom`, the `surrounding_contrast` of the median grey level across `left` to
+    `right`: a printed row line stands out, handwriting over part of the columns does not."""
     margin = LINE_MARGIN_PIXELS
     rows = np.median(gray[top - margin : bottom + margin + 1, left:right], axis=1)
-    around = sum(np.roll(rows, side * k) for k in range(LINE_GAP_PIXELS, margin + 1) for side in (-1, 1)) / (
-        2 * (margin - LINE_GAP_PIXELS + 1)
-    )
-    jitter = range(-LINE_JITTER_PIXELS, LINE_JITTER_PIXELS + 1)
-    return (around - np.minimum.reduce([np.roll(rows, side) for side in jitter]))[margin:-margin]
+    return surrounding_contrast(rows)[margin:-margin]
 
 
-def nearest_row_line(contrast: np.ndarray, first: int, y: float, spread: int) -> int | None:
-    """The y of the row line nearest to `y` within `spread`, if there is a clear one; `contrast` starts at `first`."""
+def row_line_near(
+    contrast: np.ndarray, first: int, y: float, spread: int, ruled: np.ndarray | None = None
+) -> int | None:
+    """The y of the row line nearest to `y` within `spread`, if there is a clear one; `contrast` starts at `first`.
+    With `ruled`, from `ruled_line_share`, the darkest of the lines that are ruled all across instead: the printed
+    border of a row, not a line of text or a dotted line inside it."""
     low = max(round(y) - spread - first, 0)
     window = contrast[low : max(round(y) + spread - first + 1, 0)]
     peaks = [low + start + int(window[start:end].argmax()) for start, end in runs(window >= MIN_BLOCK_LINE_CONTRAST)]
-    return first + min(peaks, key=lambda peak: abs(peak + first - y)) if peaks else None
+    if ruled is None:
+        return first + min(peaks, key=lambda peak: abs(peak + first - y)) if peaks else None
+    peaks = [peak for peak in peaks if ruled[peak] >= MIN_RULED_COLUMN_SHARE]
+    return first + max(peaks, key=lambda peak: contrast[peak]) if peaks else None
+
+
+def ruled_line_share(gray: np.ndarray, left: int, right: int, top: int, bottom: int) -> np.ndarray:
+    """For each y from `top` to `bottom`, the share of the columns from `left` to `right` in which the
+    `surrounding_contrast` reaches MIN_LINE_CONTRAST, not that of their median as in `row_line_contrast`: a ruled line
+    is dark all across, where a line of text is dark only in parts."""
+    margin = LINE_MARGIN_PIXELS
+    rows = gray[top - margin : bottom + margin + 1, left:right].astype(np.float32)
+    return (surrounding_contrast(rows) >= MIN_LINE_CONTRAST).mean(axis=1)[margin:-margin]
 
 
 def row_lines_under(contrast: np.ndarray, first: int, top: float, step: float, count: int) -> int:
     """How many of `count` rows from `top` at `step` have a row line at their top, within the tolerance."""
     return sum(
-        nearest_row_line(contrast, first, top + i * step, BLOCK_LINE_TOLERANCE_PIXELS) is not None for i in range(count)
+        row_line_near(contrast, first, top + i * step, BLOCK_LINE_TOLERANCE_PIXELS) is not None for i in range(count)
     )
 
 
@@ -943,13 +1186,13 @@ def rows_between_borders(
         return None
     contrast = row_line_contrast(gray, left, right, first, last)
 
-    top = nearest_row_line(contrast, first, first_top, reach)
-    bottom = nearest_row_line(contrast, first, last_bottom, reach)
+    top = row_line_near(contrast, first, first_top, reach)
+    bottom = row_line_near(contrast, first, last_bottom, reach)
     if top is None:
         return None
     if bottom is not None and (
         full_height
-        or nearest_row_line(contrast, first, bottom + (bottom - top) / count, BLOCK_LINE_TOLERANCE_PIXELS) is None
+        or row_line_near(contrast, first, bottom + (bottom - top) / count, BLOCK_LINE_TOLERANCE_PIXELS) is None
     ):
         step = (bottom - top) / count
     elif full_height:
@@ -961,7 +1204,7 @@ def rows_between_borders(
     if max(abs(top - first_top), abs(last_end - last_bottom)) <= MIN_BLOCK_SHIFT_PIXELS:
         return None
     lines = row_lines_under(contrast, first, top, step, count)
-    placed = sum(nearest_row_line(contrast, first, row[1][1], BLOCK_LINE_TOLERANCE_PIXELS) is not None for row in rows)
+    placed = sum(row_line_near(contrast, first, row[1][1], BLOCK_LINE_TOLERANCE_PIXELS) is not None for row in rows)
     if lines < MIN_BLOCK_LINE_SHARE * count or lines <= placed:
         return None
     height = round(step) if full_height else min(round(median_height), round(step))
@@ -985,12 +1228,114 @@ def count_rows_on_lines(gray: np.ndarray, areas: list[tuple[str, Box]]) -> list[
     return [(field, placed[field]) for field, _ in areas]
 
 
+def box_centre(box: Box) -> float:
+    """The y of the middle of a box."""
+    return box[1] + box[3] / 2
+
+
+def printed_slope(gray: np.ndarray, blocks: list[list[tuple[str, Box]]], lefts: list[float]) -> float:
+    """The slope of the printed grid lines left of the rows of each block, `lefts` being where the block's rows have
+    them level: the median of the slopes between lines found at least MIN_SKEW_SPAN_ROWS rows apart, within
+    MAX_SKEW_DEGREES, and level where fewer than MIN_BORDER_ROWS lines are found or it moves them less than
+    MIN_BORDER_DRIFT_PIXELS. The lines are sought within SLOPE_SEARCH_PIXELS of the level line, then within
+    SLOPE_REFINE_PIXELS of the slope found, as a tilted page moves the rows' lines far from it."""
+    limit = np.tan(np.radians(MAX_SKEW_DEGREES))
+    span = MIN_SKEW_SPAN_ROWS * float(np.median([h for rows in blocks for _, (_, _, _, h) in rows]))
+    slope = 0.0
+    for reach in (SLOPE_SEARCH_PIXELS, SLOPE_REFINE_PIXELS):
+        found = []
+        for index, (rows, left) in enumerate(zip(blocks, lefts)):
+            for _, (_, y, _, h) in rows:
+                expected = round(left + slope * (y + h / 2))
+                first = expected - reach
+                if first < LINE_MARGIN_PIXELS or expected + reach + LINE_MARGIN_PIXELS >= gray.shape[1]:
+                    continue
+                contrast = line_contrast(gray, y, h, first, expected + reach)
+                if contrast.max() >= MIN_LINE_CONTRAST:
+                    found.append((index, y + h / 2, first + int(contrast.argmax())))
+        if len(found) < MIN_BORDER_ROWS:
+            return 0.0
+        slopes = [
+            (b[2] - a[2]) / (b[1] - a[1])
+            for a, b in combinations(found, 2)
+            if a[0] == b[0] and abs(b[1] - a[1]) >= span
+        ]
+        if not slopes:
+            return 0.0
+        slope = float(np.clip(np.median(slopes), -limit, limit))
+    ys = [y for rows in blocks for _, (_, y, _, h) in rows]
+    return slope if abs(slope) * (max(ys) - min(ys)) >= MIN_BORDER_DRIFT_PIXELS else 0.0
+
+
+def straight_count_edges(gray: np.ndarray, areas: list[tuple[str, Box]], labelled: set[str]) -> list[tuple[str, Box]]:
+    """The areas with the left and the right sides of each block, the `E.<list>` rows and the others, on a straight
+    line: the median offset of the block's `labelled` rows' sides, along the slope of the printed grid lines. A
+    labelled side within MAX_FITTED_EDGE_DEVIATION_PIXELS of its line goes onto it; a row that is not labelled, as
+    those added for the printed `E.<list>` rows are, always does."""
+    blocks = [
+        rows
+        for listed in (True, False)
+        if (rows := [(f, b) for f, b in areas if f.startswith("E.") == listed and f in labelled])
+    ]
+    if not blocks:
+        return areas
+    everyone = {listed: [(f, b) for f, b in areas if f.startswith("E.") == listed] for listed in (True, False)}
+    lefts = [float(np.median([b[0] for _, b in rows])) for rows in blocks]
+    slope = printed_slope(gray, [everyone[rows[0][0].startswith("E.")] for rows in blocks], lefts)
+    placed = {}
+    for rows in blocks:
+        listed = rows[0][0].startswith("E.")
+        left = float(np.median([b[0] - slope * box_centre(b) for _, b in rows]))
+        right = float(np.median([b[0] + b[2] - slope * box_centre(b) for _, b in rows]))
+        for field, (x, y, w, h) in everyone[listed]:
+            on_left, on_right = left + slope * box_centre((x, y, w, h)), right + slope * box_centre((x, y, w, h))
+            own = field in labelled
+            new_left = round(on_left) if not own or abs(on_left - x) <= MAX_FITTED_EDGE_DEVIATION_PIXELS else x
+            new_right = (
+                round(on_right) if not own or abs(on_right - (x + w)) <= MAX_FITTED_EDGE_DEVIATION_PIXELS else x + w
+            )
+            placed[field] = (new_left, y, new_right - new_left, h)
+    return [(field, placed.get(field, box)) for field, box in areas]
+
+
+def rows_on_row_lines(gray: np.ndarray, areas: list[tuple[str, Box]]) -> list[tuple[str, Box]]:
+    """The rows of a differences page with each top and bottom moved onto the darkest printed row line within
+    MAX_ROW_LINE_REACH_SHARE of the row's height: the detectors can place the rows a fraction of a row off. The rows
+    stay as they are unless every top and bottom finds a line, no row's height changes beyond ROW_HEIGHT_CHANGE_RANGE,
+    and a move is over MIN_BLOCK_SHIFT_PIXELS."""
+    rows = sorted(areas, key=lambda row: row[1][1])
+    low, high = ROW_HEIGHT_CHANGE_RANGE
+    height = float(np.median([h for _, (_, _, _, h) in rows]))
+    reach = round(MAX_ROW_LINE_REACH_SHARE * height)
+    left = min(x for _, (x, _, _, _) in rows) + CELL_GAP_PIXELS
+    right = max(x + w for _, (x, _, w, _) in rows) - CELL_GAP_PIXELS
+    first = rows[0][1][1] - reach - BLOCK_LINE_TOLERANCE_PIXELS
+    last = rows[-1][1][1] + rows[-1][1][3] + reach + BLOCK_LINE_TOLERANCE_PIXELS
+    if first < LINE_MARGIN_PIXELS or last + LINE_MARGIN_PIXELS >= gray.shape[0] or right <= left:
+        return areas
+    contrast = row_line_contrast(gray, left, right, first, last)
+    ruled = ruled_line_share(gray, left, right, first, last)
+    moved = {}
+    for field, (x, y, w, h) in rows:
+        top, bottom = (row_line_near(contrast, first, edge, reach, ruled) for edge in (y, y + h))
+        if top is None or bottom is None or not low * h <= bottom - top <= high * h:
+            return areas
+        moved[field] = (x, top, w, bottom - top)
+    if max(abs(moved[f][i] - box[i]) for f, box in rows for i in (1, 3)) <= MIN_BLOCK_SHIFT_PIXELS:
+        return areas
+    return [(field, moved[field]) for field, _ in areas]
+
+
 def count_page_areas(gray: np.ndarray, areas: list[tuple[str, Box]], content: str, model: str) -> list[tuple[str, Box]]:
     """The areas of a detector-placed count page: right and left sides at the cells and the grid, `E` and `H` on their
-    black boxes, the printed `E.<list>` rows left out of the 510b added, and the rows of each block spread between its
-    borders."""
+    black boxes, the printed `E.<list>` rows left out of the 510b added, the rows of each block spread between its
+    borders and their sides on one straight line per block."""
     fitted = total_on_black_box(gray, gridded_count_areas(gray, areas, content, model))
-    return count_rows_on_lines(gray, fitted + empty_count_rows(gray, fitted))
+    labelled = {field for field, _ in fitted}
+    rows = count_rows_on_lines(gray, fitted + empty_count_rows(gray, fitted))
+    if content == "differences":
+        rows = rows_on_row_lines(gray, rows)
+    return straight_count_edges(gray, rows, labelled)
 
 
 def tables_at_first_top(areas: list[tuple[str, Box]]) -> list[tuple[str, Box]]:

@@ -2,7 +2,9 @@
 
 Tag the pages whose predictions are better than their labels in FiftyOne (`browse_field_labels.py --predictions`),
 write the tags with `browse_field_labels.py --export-tags FILE`, then run this on FILE. The predictions replace the
-page's areas; labels they do not match are dropped."""
+page's areas; labels they do not match are dropped. A list page's predicted total goes to `total-labels.json`, which
+`field_labels` falls back on where it finds no total itself. With `--totals-only` that is all that is written, for the
+pages whose labels are right but for a missing total."""
 
 import argparse
 import csv
@@ -17,7 +19,7 @@ import numpy as np
 from pv_ocr.utils.pv_toc import LIST_CONTENTS, PageContent
 from pv_ocr.utils.vote_tables import Box
 from scripts.extract_crops import CANDIDATES_PER_TABLE, candidate_table
-from scripts.field_labels import TOTAL_SUFFIX, page_key
+from scripts.field_labels import TOTAL_SUFFIX, box_iou, page_key
 from scripts.label_corrections import candidate_number
 
 MIN_PAIR_IOU = 0.4
@@ -44,20 +46,17 @@ class Unnameable(Exception):
 def get_args():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("tags", type=Path, help="The JSON-file `browse_field_labels.py --export-tags` wrote")
-    parser.add_argument("--tag", default="copy-predictions", help="Copy the pages with this tag")
+    parser.add_argument(
+        "--tag", help="Copy the pages with this tag; copy-predictions, or copy-total with --totals-only"
+    )
+    parser.add_argument("--totals-only", action="store_true", help="Write only the predicted totals of the pages")
     parser.add_argument("--predictions", type=Path, default=Path("ml/data/field-errors.json"))
     parser.add_argument("--labels", type=Path, default=Path("ml/data/field-labels"), help="field_labels output")
     parser.add_argument("--crops", type=Path, default=Path("ml/data/crops"), help="extract_crops output")
     parser.add_argument("--hand-labels", type=Path, default=Path("ml/data/area-labels.json"))
+    parser.add_argument("--total-labels", type=Path, default=Path("ml/data/total-labels.json"))
     parser.add_argument("--dry-run", action="store_true", help="Print the entries instead of writing them")
     return parser.parse_args()
-
-
-def box_iou(a: Box, b: Box) -> float:
-    width = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
-    height = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
-    overlap = max(width, 0) * max(height, 0)
-    return overlap / (a[2] * a[3] + b[2] * b[3] - overlap)
 
 
 def pair_boxes(
@@ -155,39 +154,48 @@ def number_candidates(boxes: list[Box], named: dict[int, int]) -> dict[int, int]
     return numbers
 
 
-def without_totals(label: dict, prediction: dict) -> tuple[dict, dict]:
-    """The label and the prediction without a list's total box, which `field_labels` finds on its own and an entry
-    leaves out: the label's `L<list>-total` and the predicted boxes that match it."""
+def split_total(label: dict, prediction: dict) -> tuple[dict, dict, Box | None]:
+    """The label and the prediction without a list's total box, and the box predicted for it. An entry leaves out the
+    label's `L<list>-total`, which `field_labels` finds on its own; the predicted box is for where it finds none. A
+    count box on a candidate's box is no total and stays; raise `Unnameable` for several."""
     totals = [i for i, field in enumerate(label["fields"]) if field.endswith(TOTAL_SUFFIX)]
-    if not totals:
-        return label, prediction
-    total_boxes = [tuple(label["boxes"][i]) for i in totals]
-    matched = {
+    kept = [i for i in range(len(label["fields"])) if i not in totals]
+    others = [tuple(label["boxes"][i]) for i in kept]
+    predicted = [
         i
         for i, (box, kind) in enumerate(zip(prediction["boxes"], prediction["classes"]))
-        if kind == label["classes"][totals[0]]
-        and any(box_iou(tuple(box), other) >= MIN_PAIR_IOU for other in total_boxes)
-    }
-    kept = [i for i in range(len(label["fields"])) if i not in totals]
-    kept_predicted = [i for i in range(len(prediction["boxes"])) if i not in matched]
+        if kind == "count" and not any(box_iou(tuple(box), other) >= MIN_PAIR_IOU for other in others)
+    ]
+    if len(predicted) > 1:
+        raise Unnameable("several total boxes predicted")
+    total = tuple(prediction["boxes"][predicted[0]]) if predicted else None
+    kept_predicted = [i for i in range(len(prediction["boxes"])) if i not in predicted]
     return (
         label | {key: [label[key][i] for i in kept] for key in ("boxes", "classes", "fields")},
         prediction | {key: [prediction[key][i] for i in kept_predicted] for key in ("boxes", "classes")},
+        total,
     )
+
+
+def total_in_page_pixels(box: Box, scale: float) -> Box:
+    return tuple(round(value / scale) for value in box)
 
 
 def entry_for_page(
     tagged: dict, prediction: dict, label: dict, crop_fields: list[str], existing: dict | None
-) -> tuple[dict, int]:
-    """The hand entry of the page from its predictions, and how many labels were dropped; raise `Unnameable` when the
-    predictions cannot be copied. `existing` is the page's current hand entry, whose rotation and note carry over."""
+) -> tuple[dict, int, Box | None]:
+    """The hand entry of the page from its predictions, how many labels were dropped and the predicted total in page
+    pixels; raise `Unnameable` when the predictions cannot be copied. `existing` is the page's current hand entry,
+    whose rotation and note carry over."""
     if not label["fields"]:
         raise Unnameable("the page has no labels")
-    label, prediction = without_totals(label, prediction)
+    is_list = PageContent(label["content"]) in LIST_CONTENTS
+    total = None
+    if is_list:
+        label, prediction, total = split_total(label, prediction)
     boxes = [tuple(box) for box in prediction["boxes"]]
     pairs = pair_boxes(boxes, prediction["classes"], [tuple(box) for box in label["boxes"]], label["classes"])
     names = {i: label["fields"][j] for i, j in pairs.items()}
-    is_list = PageContent(label["content"]) in LIST_CONTENTS
     past_list = 0
     if is_list:
         if "count" in prediction["classes"]:
@@ -238,7 +246,7 @@ def entry_for_page(
         "note": note,
         "areas": areas,
     }
-    return entry, len(label["boxes"]) - len(pairs)
+    return entry, len(label["boxes"]) - len(pairs), total and total_in_page_pixels(total, scale)
 
 
 def format_entries(entries: list[dict]) -> str:
@@ -247,9 +255,15 @@ def format_entries(entries: list[dict]) -> str:
     return re.sub(r"\[\s+(-?\d+),\s+(-?\d+),\s+(-?\d+),\s+(-?\d+)\s+\]", r"[\1, \2, \3, \4]", text) + "\n"
 
 
+def format_totals(totals: list[dict]) -> str:
+    """The totals as JSON with each box of four numbers on one line, as `area-labels.json` is kept."""
+    return format_entries(sorted(totals, key=lambda total: page_key(total)))
+
+
 def main():
     args = get_args()
-    tagged = [page for page in json.loads(args.tags.read_text()) if args.tag in page["tags"]]
+    tag = args.tag or ("copy-total" if args.totals_only else "copy-predictions")
+    tagged = [page for page in json.loads(args.tags.read_text()) if tag in page["tags"]]
     predictions = {prediction["image"]: prediction for prediction in json.loads(args.predictions.read_text())}
     labels = {label["image"]: label for label in json.loads((args.labels / "labels.json").read_text())}
     with (args.crops / "crops.csv").open() as file:
@@ -257,9 +271,13 @@ def main():
         for row in csv.DictReader(file):
             crop_fields[page_key(row)].append(row["field"])
     entries = json.loads(args.hand_labels.read_text())
+    totals = {
+        page_key(total): total
+        for total in (json.loads(args.total_labels.read_text()) if args.total_labels.exists() else [])
+    }
 
     written, skipped = [], []
-    for page in tagged:
+    for number, page in enumerate(tagged, 1):
         name = f"{page['pdf']} p{page['page']}"
         image = (Path(page["pdf"]).with_suffix("") / f"p{page['page']}.jpg").as_posix()
         if image not in predictions or image not in labels:
@@ -267,27 +285,47 @@ def main():
             continue
         found = [i for i, other in enumerate(entries) if page_key(other) == page_key(page)]
         try:
-            entry, dropped = entry_for_page(
-                page,
-                predictions[image],
-                labels[image],
-                crop_fields[page_key(page)],
-                entries[found[0]] if found else None,
-            )
+            if args.totals_only:
+                if any(field.endswith(TOTAL_SUFFIX) for field in labels[image]["fields"]):
+                    raise Unnameable("the page has a total label")
+                _, _, total = split_total(labels[image], predictions[image])
+                total = total and total_in_page_pixels(total, labels[image]["scale"])
+            else:
+                entry, dropped, total = entry_for_page(
+                    page,
+                    predictions[image],
+                    labels[image],
+                    crop_fields[page_key(page)],
+                    entries[found[0]] if found else None,
+                )
         except Unnameable as reason:
             skipped.append((name, str(reason)))
             continue
-        if found:
-            entries[found[0]] = entry
+        if total:
+            totals[page_key(page)] = {"pdf": page["pdf"], "page": page["page"], "total": list(total)}
+        elif args.totals_only:
+            skipped.append((name, "no total predicted"))
+            continue
+        if not args.totals_only:
+            if found:
+                entries[found[0]] = entry
+            else:
+                entries.append(entry)
+            written.append(entry)
+            print(
+                f"{name}: {len(entry['areas'])} areas, {dropped} dropped, past_list {entry['past_list']}, total {total}"
+            )
         else:
-            entries.append(entry)
-        written.append(entry)
-        print(f"{name}: {len(entry['areas'])} areas, {dropped} labels dropped, past_list {entry['past_list']}")
+            written.append(totals[page_key(page)])
+        if number % 50 == 0:
+            print(f"{number} of {len(tagged)} pages")
 
     if args.dry_run:
         print(format_entries(written))
     else:
-        args.hand_labels.write_text(format_entries(entries))
+        if not args.totals_only:
+            args.hand_labels.write_text(format_entries(entries))
+        args.total_labels.write_text(format_totals(list(totals.values())))
     print(f"{len(written)} pages written{' (dry run)' if args.dry_run else ''}, {len(skipped)} skipped")
     for name, reason in skipped:
         print(f"skipped {name}: {reason}")

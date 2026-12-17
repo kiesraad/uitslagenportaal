@@ -208,10 +208,32 @@ listing each page and its areas:
   bottom to just above the border, between 10% and 12.5% of a row height, which corrects the detector's rows lying a
   constant few pixels high there. On a votes-cast page the `E.<list>` rows between the last one in the 510b and `E`
   are labelled where their `E.<list>` is printed.
-  A detector-placed count area is then corrected per row: its right side moves to the left border of the grey or black
-  label cell beside it (where that is found), its left side to the outer line of the printed digit grid, where the grid
-  is found and its box count (4; for votes-cast 4 or 5; for differences 3 or 4) is clear from the line one box further
-  left, and the total `E` is put on its black label box. Pages where nothing is found keep their areas. A count page is
+  A detector-placed count area is then corrected per row, in four steps.
+
+  *Grid.* Its right side moves to the left border of the grey or black label cell beside it (where that is found), its
+  left side to the outer line of the printed digit grid, where the grid is found and its box count (4; for votes-cast 4
+  or 5; for differences 3 or 4) is clear from the line one box further left. The grid's lines are first sought in every
+  row; where that fails, on a page of at least 3 rows, the lines (faint or dashed ones too) count where they show in 70%
+  of the rows, and the line left of the grid in at most 20%. A grid that is a solid frame (contrast 20) with faint lines
+  between its boxes (0.8 on average) and none further left, of exactly one box count, is found as well, also on pages of
+  two rows. On an admitted-voters page a line one box further left makes the grid 5 boxes only if it shows in 70% of the
+  rows within 3 pixels of the pitch, is at least 1.5 times as dark as the grid's own lines (a solid frame, where they
+  are dotted or thin) and no line follows one box further. Otherwise it is of the original grid of a template that
+  prints the original and corrected counts side by side, and the grid stays 4 boxes.
+
+  *Original values (Na14-1).* Some Na14-1 print the original counts as typeset digits in a column left of the grid. A
+  grid of 5 boxes or more whose leftmost box holds ink in 70% of the rows and has a line under half as dark as the
+  others is that column, and loses it; where no grid is found otherwise, 4 lines in every row with such a box give it.
+
+  *Differences rows.* On a differences page each row's top and bottom go to the darkest ruled line within 0.4 of a row
+  height, if every one finds one; a ruled line is dark in 80% of the columns across the box, which a line of text is
+  not.
+
+  *Straight sides.* The left and the right sides of each block are put on one straight line, as tilted as the printed
+  grid lines left of the rows are (level without 5 lines found), except a side of a labelled row more than 12 pixels
+  off it; the added `E.<list>` rows always go on it.
+
+  The total `E` is put on its black label box. Pages where nothing is found keep their areas. A count page is
   not deskewed, and its cell borders can lie on a tilted line that the detectors' boxes do not follow, or on pale
   cells that the rows hardly show. On a count of five rows or more the line that the strip of cells votes for is
   fitted to the printed lines at the borders; where the rows find under half of the cells, or their own borders lie
@@ -228,15 +250,26 @@ listing each page and its areas:
   it. The subtotal boxes stay background. A count page has no ignored rows: the gaps between its areas hold a "+ tel op"
   line, the question text between I and J, or blank paper, and are background.
 - **List totals:** a list page's total box ("Totaal lijst") is labelled `L<list>-total`, class `count` (a `list` box
-  would be taken for the next candidate). It lies right of the only dark band across the page below the tables (black,
-  or grey on some templates such as Zaanstad and Lingewaard), on the band's height. Its right border is the nearer of
-  the end of the last vertical line in a chain of at least two, at most 2.3 digit boxes apart and from two digit boxes
-  right of the band, and the end of the top and bottom edge lines, where they agree. The box measures 3.5 to 7.2 of the
-  rows' digit boxes (4 or 5 boxes, or a plain box). Where the model prints the original count before it (Na14-2-B1), the
-  box takes the rows' width at the right, 7 to 8.5 digit boxes in all. A page where the band or border is not found
-  clearly, such as an Na14-2-B1 scan without printed cells, has none. A box over 10% off the median width of its
-  gemeente and model, where a stroke of handwriting or the page's margin stood for the border, is ignored instead. Pages
-  drawn by hand get it too. `copy_predictions.py` leaves it out of its entries.
+  would be taken for the next candidate). It lies right of the only band across the page, at least half its width, below
+  the tables and in the lower 40% of the page (it lies at 0.85 to 0.92): black, grey below 190, or else 35 grey levels
+  darker than the paper; the box is on the band's height. Its right border is the nearer of the end of the last vertical
+  line in a chain of at least two, at most 2.3 digit boxes apart and from two digit boxes right of the band, and the end
+  of the top and bottom edge lines, where they agree. It does not lie beyond the right edge of the page's right table by
+  more than 0.15 of a row's width (0.4 of the edge of the PDF's other two-table pages, for a page with one table, as
+  scans shift); where no border is found within that on a page with two tables, the box ends at the edge. A border only
+  found beyond it, as at a page's margin, makes the box unclear. The box measures 3.5 to 7.2 of the rows' digit boxes (4
+  or 5 boxes, or a plain box). Where the model prints the original count before it (Na14-2-B1), the box takes the rows'
+  width at the right, 7 to 8.5 digit boxes in all, with no fallback to the edge. A page where the band or border is not
+  found clearly, such as an Na14-2-B1 scan without printed cells, or a template whose band is a short bar (Haarlem,
+  Zandvoort), has none. A box that is unclear or over 10% off the median width of its gemeente and model is ignored
+  instead. A candidate page with none at all has the strip below its rows, across its right table, to the page's bottom
+  ignored too, so that a total there is not learnt as background; templates that print no total are ignored there for
+  nothing. Pages drawn by hand get it too.
+
+  `total-labels.json` lists, by page, the total box in page pixels as the field detector predicts it, for the pages
+  where the box is not found: `copy_predictions.py --totals-only` writes it for the pages tagged `copy-total`, and a plain
+  run adds the total of each page it copies there, leaving it out of the entry. `field_labels` takes it as
+  `L<list>-total` where it finds no clear total itself; a total found wins, and a page where the two differ is logged.
 - **Splits:** the split of each gemeente in `split`, so the field detector is held out on the same gemeenten as the
   CRNN. The pages `check_areas` checks are marked `checked`, and training leaves them out.
 
