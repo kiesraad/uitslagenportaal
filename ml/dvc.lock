@@ -1098,8 +1098,8 @@ stages:
       size: 4048
     - path: data/field-labels
       hash: md5
-      md5: 0453ead35b5c00402eed38c1ef559fa1.dir
-      size: 4412771511
+      md5: a6df3d2325137a29a2d6f7a69f7cf1c0.dir
+      size: 4412777549
       nfiles: 28642
     - path: scripts/augment.py
       hash: md5
@@ -1131,6 +1131,6 @@ stages:
     outs:
     - path: data/models/field-detector
       hash: md5
-      md5: dc0e21b9c1b9308c8627a72a4b2cdd1e.dir
+      md5: b6ccb61760f3092501d922f0c92cd567.dir
       size: 113164265
       nfiles: 3
