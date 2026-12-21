@@ -261,10 +261,24 @@ listing each page and its areas:
   or 5 boxes, or a plain box). Where the model prints the original count before it (Na14-2-B1), the box takes the rows'
   width at the right, 7 to 8.5 digit boxes in all, with no fallback to the edge. A page where the band or border is not
   found clearly, such as an Na14-2-B1 scan without printed cells, or a template whose band is a short bar (Haarlem,
-  Zandvoort), has none. A box that is unclear or over 10% off the median width of its gemeente and model is ignored
-  instead. A candidate page with none at all has the strip below its rows, across its right table, to the page's bottom
-  ignored too, so that a total there is not learnt as background; templates that print no total are ignored there for
-  nothing. Pages drawn by hand get it too.
+  Zandvoort), has none by that rule. A box that is unclear or over 10% off the median width of its gemeente and model is
+  ignored instead.
+
+  Where no total is usable, the box after a *filled bar* is taken, which the total has and the subtotal does not: the
+  total bar is black or grey all through, a subtotal a white box with a border. It is the only bar of the darkest level
+  that has one below the tables, in the lower 40% of the page, of the rows' height, at least 2 digit boxes long (the
+  label cells of unlabelled rows are narrower) and 70% dark over its outline (a subtotal box has under 20%, text inside
+  the bar included); black, grey (under 190) or light grey (12 levels under the paper). The box after it is searched as
+  above, where it may be narrower (2.5 to 7.2 digit boxes), or 7 to 8.5 where an original count is printed before it
+  (the box then takes the rows' width at the right, as for Na14-2-B1). A model that prints the originals gets no other
+  box, so that its original count's box is never taken for the total (Den Helder's Na14-2-B1, whose correction boxes
+  are too faint to find, stays without). The search goes no further right than the right table's edge plus 0.15 of a
+  row's width, so that the printed text in the margin is not taken for the box's border; the edge is the page's own,
+  else the median of its gemeente and model's two-table pages. A filled box stands if at least 3 pages of its gemeente
+  and model have one of its width within 10%. The rule's own total, and a copied one, win over it. A candidate page
+  with none at all has the strip below its rows, across its right table, to the page's bottom ignored too, so that a
+  total there is not learnt as background; templates that print no total are ignored there for nothing. Pages drawn by
+  hand get it too.
 
   `total-labels.json` lists, by page, the total box in page pixels as the field detector predicts it, for the pages
   where the box is not found: `copy_predictions.py --totals-only` writes it for the pages tagged `copy-total`, and a plain

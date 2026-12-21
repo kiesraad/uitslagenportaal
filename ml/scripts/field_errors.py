@@ -28,6 +28,9 @@ def get_args():
     parser.add_argument("output", type=Path, help="The JSON-file to write")
     parser.add_argument("--splits", nargs="+", choices=SPLITS, default=["validate", "test"])
     parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument(
+        "--unmasked", action="store_true", help="Leave the ignored areas visible, to see what the model finds in them"
+    )
     return parser.parse_args()
 
 
@@ -40,15 +43,18 @@ def load_model(weights: Path, long_side: int) -> FieldDetectionNetwork:
 
 
 @torch.inference_mode()
-def page_errors(model: FieldDetectionNetwork, labels: list[dict], root: Path, batch_size: int, jobs: int) -> list[dict]:
+def page_errors(
+    model: FieldDetectionNetwork, labels: list[dict], root: Path, batch_size: int, jobs: int, masked: bool = True
+) -> list[dict]:
     """Per page the fields found, as in `labels.json`, and per class the areas missed and the fields found extra."""
     device = next(model.parameters()).device
-    loader = DataLoader(LabelledPages(labels, root), batch_size=batch_size, collate_fn=collate_pages, num_workers=jobs)
-    pages = iter(labels)
+    pages = LabelledPages(labels, root, masked=masked)
+    loader = DataLoader(pages, batch_size=batch_size, collate_fn=collate_pages, num_workers=jobs)
+    page_labels = iter(labels)
     errors = []
     for images, targets in loader:
         for found, target in zip(model([image.to(device) for image in images]), targets):
-            label = next(pages)
+            label = next(page_labels)
             found = {key: value.cpu() for key, value in found.items()}
             kept = found["scores"] >= MIN_FIELD_SCORE
             page = {
@@ -79,7 +85,7 @@ def main():
     labels = [label for label in json.loads((root / "labels.json").read_text()) if label["split"] in args.splits]
     model = load_model(args.weights, params["field_labels"]["long-side"])
     model.to(torch.device("cuda" if torch.cuda.is_available() else "cpu")).eval()
-    errors = page_errors(model, labels, root, args.batch_size, params["jobs"])
+    errors = page_errors(model, labels, root, args.batch_size, params["jobs"], masked=not args.unmasked)
     args.output.write_text(json.dumps(errors, indent=1))
 
     # The pages with a disagreement, by model and content, the most first.

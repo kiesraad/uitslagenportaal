@@ -53,12 +53,14 @@ def get_args():
 class LabelledPages(torch.utils.data.Dataset):
     """Pages of `labels.json` with their areas as Faster R-CNN targets; `augmented` for training.
 
-    Its ignored areas, rows without a label, are painted over with paper, so they are not learnt as background."""
+    Its ignored areas, rows without a label, are painted over with paper, so they are not learnt as background; unless
+    not `masked`, to see what the model finds in them."""
 
-    def __init__(self, labels: list[dict], root: Path, augmented: bool = False):
+    def __init__(self, labels: list[dict], root: Path, augmented: bool = False, masked: bool = True):
         self.labels = labels
         self.root = root
         self.augmented = augmented
+        self.masked = masked
 
     def __len__(self):
         return len(self.labels)
@@ -67,7 +69,7 @@ class LabelledPages(torch.utils.data.Dataset):
         label = self.labels[index]
         gray = cv2.imread(str(self.root / label["image"]), cv2.IMREAD_GRAYSCALE)
         paper = int(np.median(gray))
-        for x, y, w, h in label["ignored"]:
+        for x, y, w, h in label["ignored"] if self.masked else []:
             gray[round(y) : round(y + h), round(x) : round(x + w)] = paper
         boxes = np.array([[x, y, x + w, y + h] for x, y, w, h in label["boxes"]], dtype=np.float32).reshape(-1, 4)
         classes = torch.tensor([FIELD_CLASSES.index(kind) + 1 for kind in label["classes"]], dtype=torch.int64)

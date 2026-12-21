@@ -520,6 +520,15 @@ MAX_RIGHT_OVERSHOOT_SHARE = 0.15
 width; it lies within 0.1 of it, a page's margin further off."""
 MAX_REFERENCE_OVERSHOOT_SHARE = 0.4
 """As `MAX_RIGHT_OVERSHOOT_SHARE`, for the right table of the PDF's other pages: the scans shift between pages."""
+MIN_FILLED_SHARE = 0.7
+"""The share of a filled bar's outline that must be dark or grey, its white text included; the white box of a subtotal
+has under 0.2."""
+FILLED_CLOSING_PIXELS = 9
+"""The width of the break in a filled bar that its white text may make and that is closed before it is measured."""
+MIN_BAR_CELLS = 2
+"""The shortest filled bar, in digit boxes of the rows; the label cell of an unlabelled row is narrower."""
+LIGHT_BAR_CONTRAST = 12
+"""How much darker than the page's paper the pixels of a light grey bar must be, in grey levels."""
 MIN_BAND_ROW_SHARE = 0.4
 """The share of the page width that must be dark on a pixel row for it to be part of the band; its white text breaks
 the runs."""
@@ -554,10 +563,15 @@ MAX_LINE_SPACING_CELLS = 2.3
 """The widest gap, in digit boxes, between the lines of the box; handwriting and the page's margin lie further apart."""
 TOTAL_WIDTH_RANGE = (3.5, 7.2)
 """The width of the total box, in digit boxes of the rows; 4 to 7 of the rows' size are printed."""
+TOTAL_WIDTH_FILLED_RANGE = (2.5, 7.2)
+"""As `TOTAL_WIDTH_RANGE` for the box after a filled bar, whose digit boxes may be smaller than the rows'."""
 TOTAL_WIDTH_WITH_ORIGINAL_RANGE = (7.0, 8.5)
 """As `TOTAL_WIDTH_RANGE` where an original count is printed before the box, which it then includes."""
 MIN_TOTAL_AGREEMENT_IOU = 0.5
 """How much the total found on a page must overlap the one copied from the field detector, or they disagree."""
+MIN_AGREEING_TOTALS = 3
+"""How many pages of a gemeente and model, itself included, must have a filled total of its width for it to stand: a
+model's PDFs print the total in more than one way."""
 MAX_TOTAL_WIDTH_DEVIATION_SHARE = 0.1
 """How far a total box's width may deviate from the median of its PDF, as a share of it; handwriting over the box can
 cut it short, and the page's margin can lengthen it."""
@@ -596,13 +610,46 @@ def total_band(gray: np.ndarray, top: int, row_height: float) -> tuple[int, int,
     return None
 
 
-def total_right_borders(gray: np.ndarray, top: int, bottom: int, left: int, cell_width: float) -> list[int]:
+def filled_total_band(
+    gray: np.ndarray, top: int, row_height: float, cell_width: float
+) -> tuple[int, int, int, int] | None:
+    """The top, bottom, left and right of the only filled bar below `top` that can precede a list's total box: black
+    or grey (under GREY_BAND_LEVEL, or LIGHT_BAR_CONTRAST darker than the paper) and at least MIN_BAR_CELLS digit boxes
+    long. It is filled where MIN_FILLED_SHARE of its outline is dark, which the white box of a subtotal is not. None
+    when there is none or several at the darkest level that has one."""
+    paper = float(np.percentile(gray[::8, ::8], 90))
+    shortest = MIN_BAR_CELLS * cell_width
+    kernel = np.ones((FILLED_CLOSING_PIXELS, FILLED_CLOSING_PIXELS), np.uint8)
+    for level in (BLACK, GREY_BAND_LEVEL, paper - LIGHT_BAR_CONTRAST):
+        dark = gray[top:] < level
+        closed = cv2.morphologyEx(dark.astype(np.uint8), cv2.MORPH_CLOSE, kernel)
+        found = []
+        for x, y, w, h, _ in cv2.connectedComponentsWithStats(closed, connectivity=8)[2][1:]:
+            if not BAND_HEIGHT_RANGE[0] * row_height <= h <= BAND_HEIGHT_RANGE[1] * row_height:
+                continue
+            # The bar is where whole columns are filled; handwriting that touches it is not.
+            left, right = longest_run(closed[y : y + h, x : x + w].mean(axis=0) >= MIN_FILLED_SHARE, MAX_BREAK_PIXELS)
+            if (
+                right - left >= shortest
+                and top + y >= MIN_BAND_TOP_SHARE * gray.shape[0]
+                and dark[y : y + h, x + left : x + right].mean() >= MIN_FILLED_SHARE
+            ):
+                found.append((top + y, top + y + h, x + left, x + right))
+        if found:
+            return found[0] if len(found) == 1 else None
+    return None
+
+
+def total_right_borders(
+    gray: np.ndarray, top: int, bottom: int, left: int, cell_width: float, limit: int | None = None
+) -> list[int]:
     """The candidates for the right side of the total box that begins at `left`, the likeliest first: the nearer of
     the end of its grid, the last of the vertical lines that follow one another at most `MAX_LINE_SPACING_CELLS` apart
     from two cells away (`MIN_GRID_LINES` make a grid), and the end of its top and bottom edge lines, if they agree to
     within `MAX_EDGE_DISAGREEMENT_CELLS`; then each of them alone, and last the one line of a chain, a stroke of
-    handwriting when it is the only one."""
-    reach = min(gray.shape[1] - 2, left + round(MAX_BORDER_REACH_CELLS * cell_width))
+    handwriting when it is the only one. None lies right of `limit`, so that the printed text in the margin is not taken
+    for a line of the box."""
+    reach = min(gray.shape[1] - 2, left + round(MAX_BORDER_REACH_CELLS * cell_width), limit or gray.shape[1])
     paper = np.median(gray[top:bottom, left:reach])
     margin = round(LINE_MARGIN_SHARE * (bottom - top))
     ink = gray[top + margin : bottom - margin] < paper - MIN_BORDER_CONTRAST
@@ -631,35 +678,36 @@ def total_right_borders(gray: np.ndarray, top: int, bottom: int, left: int, cell
     return ([min(grid + edge)] if grid + edge else []) + edge + ([grid_end] if grid_end else [])
 
 
-def list_total_box(
-    gray: np.ndarray, areas: list[tuple[str, Box]], model: str, table_right: float | None = None, own: bool = True
+def box_right_of_band(
+    gray: np.ndarray,
+    band: tuple[int, int, int, int],
+    row_width: float,
+    printed: bool,
+    table_right: float | None,
+    own: bool,
+    plain: tuple[float, float] = TOTAL_WIDTH_RANGE,
+    share: float | None = None,
 ) -> tuple[Box, bool] | None:
-    """The box of a list page's total ("Totaal lijst"): right of the dark band across the page below the tables, up to
-    its right border, on the band's height. Where the model prints the original count before the box, only the width
-    of a row's boxes at the right is taken. `table_right` is where the right table's rows end, on this page if `own`,
-    else on the PDF's other pages; the border does not lie beyond it by more than the overshoot share of the rows'
-    width, and where no border is found on an own page the box ends at it. Returns the box and whether it is clear; a
-    box found only with a border beyond `table_right` is not, and is to be ignored. None where the band or the border
-    is not found."""
-    boxes = [box for _, box in areas]
-    row_height = float(np.median([h for _, _, _, h in boxes]))
-    row_width = float(np.median([w for _, _, w, _ in boxes]))
+    """The box of a list page's total right of its `band`, up to its right border, on the band's height. Where an
+    original count is `printed` before the box, only the width of a row's boxes at the right is taken. `table_right` is
+    where the right table's rows end, on this page if `own`, else on the PDF's other pages; the border does not lie
+    beyond it by more than the overshoot share of the rows' width, and where no border is found on an own page the box
+    ends at it. Returns the box and whether it is clear; a box found only with a border beyond `table_right` is not,
+    and is to be ignored. With a `share`, the box is searched no further right than `table_right` plus that share of the
+    rows' width. None where the border is not found."""
     cell_width = row_width / DIGIT_BOXES_PER_VOTE
-    band = total_band(gray, max(y + h for _, y, _, h in boxes), row_height)
-    if band is None:
-        return None
     top, bottom, _, left = band
-    printed = model in PRINTED_ORIGINALS_MODELS
-    low, high = TOTAL_WIDTH_WITH_ORIGINAL_RANGE if printed else TOTAL_WIDTH_RANGE
+    low, high = TOTAL_WIDTH_WITH_ORIGINAL_RANGE if printed else plain
+    limit = None if share is None or table_right is None else round(table_right + share * row_width)
     found = [
         right
-        for right in total_right_borders(gray, top, bottom, left, cell_width)
+        for right in total_right_borders(gray, top, bottom, left, cell_width, limit)
         if low * cell_width <= right - left <= high * cell_width
     ]
     borders, clear = found, True
     if table_right is not None:
-        share = MAX_RIGHT_OVERSHOOT_SHARE if own else MAX_REFERENCE_OVERSHOOT_SHARE
-        borders = [right for right in found if right <= table_right + share * row_width]
+        reach = share or (MAX_RIGHT_OVERSHOOT_SHARE if own else MAX_REFERENCE_OVERSHOOT_SHARE)
+        borders = [right for right in found if right <= table_right + reach * row_width]
         # The printed original count leaves no clear border to fall back on where its box is blank.
         if own and not printed and low * cell_width <= table_right - left <= high * cell_width:
             borders.append(round(table_right))
@@ -670,6 +718,49 @@ def list_total_box(
     right = borders[0]
     left = round(right - row_width) if printed else left
     return (left, top, right - left, bottom - top), clear
+
+
+def list_total_box(
+    gray: np.ndarray, areas: list[tuple[str, Box]], model: str, table_right: float | None = None, own: bool = True
+) -> tuple[Box, bool] | None:
+    """The box of a list page's total ("Totaal lijst"): right of the dark band across the page below the tables (see
+    `box_right_of_band`). None where the band or the border is not found."""
+    boxes = [box for _, box in areas]
+    row_height = float(np.median([h for _, _, _, h in boxes]))
+    row_width = float(np.median([w for _, _, w, _ in boxes]))
+    band = total_band(gray, max(y + h for _, y, _, h in boxes), row_height)
+    if band is None:
+        return None
+    return box_right_of_band(gray, band, row_width, model in PRINTED_ORIGINALS_MODELS, table_right, own)
+
+
+def filled_total_box(
+    gray: np.ndarray,
+    areas: list[tuple[str, Box]],
+    model: str,
+    table_right: float | None = None,
+    own: bool = True,
+    share: float | None = None,
+) -> tuple[Box, bool] | None:
+    """The total box of a page where `list_total_box` finds no usable one, after a filled bar (`filled_total_band`) or
+    the dark band, whose box may also hold a printed original count before the digit boxes (7 to 8.5 of them in all),
+    as in some Na14-1 and N10-1 templates; a model that prints the originals always does. After a filled bar the box
+    may be narrower (`TOTAL_WIDTH_FILLED_RANGE`). The first clear box found, searched no further right than
+    `table_right` plus `share` of the rows' width."""
+    boxes = [box for _, box in areas]
+    row_height = float(np.median([h for _, _, _, h in boxes]))
+    row_width = float(np.median([w for _, _, w, _ in boxes]))
+    top = max(y + h for _, y, _, h in boxes)
+    cell_width = row_width / DIGIT_BOXES_PER_VOTE
+    for band, plain in (
+        (total_band(gray, top, row_height), TOTAL_WIDTH_RANGE),
+        (filled_total_band(gray, top, row_height, cell_width), TOTAL_WIDTH_FILLED_RANGE),
+    ):
+        for printed in (True,) if model in PRINTED_ORIGINALS_MODELS else (True, False):
+            found = band and box_right_of_band(gray, band, row_width, printed, table_right, own, plain, share)
+            if found and found[1]:
+                return found
+    return None
 
 
 def is_list_page(page: dict) -> bool:
@@ -697,17 +788,22 @@ def with_totals(labels: list[dict], supplied: dict[tuple[str, int], Box] | None 
     unless it is not clear or its width is off the median of the gemeente and model: a stroke of handwriting or the
     page's margin then stood for the border. Such a box is ignored instead, so that training does not take it for
     background where other pages label it. `supplied` holds the totals copied from the field detector, in page pixels
-    by page: one stands where the page has no such box, and the box found wins where the two disagree. A candidate page
-    with no total at all gets its `total_strip`, below its rows and across its right table, ignored: training would
-    otherwise take a total there for background (harmless where a template prints none)."""
+    by page: one stands where the page has no such box, and the box found wins where the two disagree. Where
+    none is usable, the box after a filled bar (`filled_total_box`) stands, if the copied one does not and at least
+    MIN_AGREEING_TOTALS pages of the gemeente and model have one of its width, within the same deviation. A candidate
+    page with no total at all gets its `total_strip`, below its rows and across its right table, ignored: training
+    would otherwise take a total there for background (harmless where a template prints none)."""
     supplied = supplied or {}
-    widths = defaultdict(list)
+    widths, filled_widths = defaultdict(list), defaultdict(list)
     for label in labels:
         if label["total"] and label["total"][1]:
             widths[template_key(label)].append(label["total"][0][2])
+        if label["total_filled"]:
+            filled_widths[template_key(label)].append(label["total_filled"][0][2])
     for label in labels:
         found = label.pop("total")
         strip = label.pop("total_strip")
+        filled = label.pop("total_filled")
         copied = supplied.get(page_key(label))
         box = None
         if found is not None:
@@ -719,6 +815,13 @@ def with_totals(labels: list[dict], supplied: dict[tuple[str, int], Box] | None 
             elif not copied:
                 label["ignored"].append([round(v * label["scale"], 1) for v in found[0]])
         box = box or copied
+        if box is None and filled:
+            agreeing = sum(
+                abs(width - filled[0][2]) <= MAX_TOTAL_WIDTH_DEVIATION_SHARE * filled[0][2]
+                for width in filled_widths[template_key(label)]
+            )
+            if agreeing >= MIN_AGREEING_TOTALS:
+                box = filled[0]
         if box is None and strip:
             label["ignored"].append([round(v * label["scale"], 1) for v in strip])
         if box is None or not label["fields"]:
@@ -738,6 +841,7 @@ def label_pages(
     output: Path,
     long_side: int,
     templates: TableTemplates | None = None,
+    reference_edges: dict[tuple[str, str], float] | None = None,
 ) -> list[dict]:
     """Write each page of the PDF as the detector was given it, deskewed and scaled to `long_side`; return the label of
     each, its areas scaled with it. A list page's rows past the list that the detectors find consistently are labelled
@@ -769,10 +873,14 @@ def label_pages(
                 reference = median_contrast(gray, labelled, "left")
                 empty = empty_table_boxes(gray, areas, placed, page_templates, pitch or own_pitch(areas), reference)
             on_list_page = bool(labelled) and is_list_page(page)
-            total = None
+            total, filled = None, None
             if on_list_page:
                 edge = right_table_edge(areas)
                 total = list_total_box(gray, areas, page["model"], edge or table_right, own=edge is not None)
+                if edge or not (reference := (reference_edges or {}).get(template_key(page))):
+                    filled = filled_total_box(gray, areas, page["model"], edge or table_right, own=edge is not None)
+                else:
+                    filled = filled_total_box(gray, areas, page["model"], reference, False, MAX_RIGHT_OVERSHOOT_SHARE)
             strip = None
             if on_list_page and page["content"] == "candidate-votes":
                 tables = tables_of(areas)
@@ -797,6 +905,8 @@ def label_pages(
                     "ignored": [[round(v * scale, 1) for v in box] for box in ignored],
                     # The total box in page pixels and whether it is clear; `with_totals` takes it out.
                     "total": total,
+                    # The total box after a filled bar, for where there is none usable; `with_totals` takes it out too.
+                    "total_filled": filled,
                     # The strip below the rows, in page pixels, that `with_totals` ignores where there is no total.
                     "total_strip": strip,
                     # What the checks find off in the labelled areas of a page the detectors placed, which training
@@ -812,6 +922,16 @@ def label_pages(
                 }
             )
     return labels
+
+
+def right_table_edges(pages: list[dict]) -> dict[tuple[str, str], float]:
+    """The median right edge of the right table of the list pages with two tables, by gemeente and model: where the
+    total box of a page without a right table ends, as its PDF has no page to say."""
+    found = defaultdict(list)
+    for page in pages:
+        if page["areas"] and is_list_page(page) and (edge := right_table_edge(page["areas"])):
+            found[template_key(page)].append(edge)
+    return {key: float(np.median(edges)) for key, edges in found.items()}
 
 
 def pages_by_pdf(crops: Path, split: Path, checks_file: str | None, hand_file: str | None) -> dict[str, list[dict]]:
@@ -904,6 +1024,7 @@ def main():
                 output=output,
                 long_side=params["field_labels"]["long-side"],
                 templates=templates,
+                reference_edges=right_table_edges([page for pages in by_pdf.values() for page in pages]),
             ),
             pdfs,
             [by_pdf[pdf] for pdf in pdfs],
