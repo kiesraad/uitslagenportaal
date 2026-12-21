@@ -12,6 +12,7 @@ import {
    HSBVoteCountTimelineEntry,
    MunicipalityRecountTimelineEntry,
    SBVoteCountTimelineEntry,
+   VotingDayTimelineEntry,
 } from "@/components/Timeline/TimelineEntry";
 import { renderWithProviders } from "../../testUtils";
 
@@ -60,6 +61,31 @@ function renderEntry(entry: ReactElement<TimelineEntryProps>, { locale, ...timel
       { locale },
    );
 }
+
+describe("VotingDayTimelineEntry", () => {
+   it("has a title and body", () => {
+      renderEntry(<VotingDayTimelineEntry />);
+
+      expect(screen.getByRole("heading", { level: 3, name: /^Dag van stemming/ })).toBeInTheDocument();
+      expect(screen.getByText(/^Stembureaus zijn open de gehele dag/)).toBeInTheDocument();
+   });
+
+   it("is done on the election day once a count is in", () => {
+      renderEntry(<VotingDayTimelineEntry />, {
+         region: region({ eml_dates: { voting_day: "2026-03-18T08:00:00+01:00" } }),
+      });
+
+      expect(screen.getByRole("heading", { level: 3, name: "Dag van stemming, afgerond" })).toBeInTheDocument();
+      expect(screen.getByText("18 maart")).toBeInTheDocument();
+   });
+
+   it("is translated", () => {
+      renderEntry(<VotingDayTimelineEntry />, { locale: "en" });
+
+      expect(screen.getByRole("heading", { level: 3, name: /^Polling day/ })).toBeInTheDocument();
+      expect(screen.getByText(/^Polling stations are open all day/)).toBeInTheDocument();
+   });
+});
 
 describe("SBVoteCountTimelineEntry", () => {
    it.each<[TimelineVariant, string, RegExp]>([

@@ -47,6 +47,12 @@ def test_missing_required_event_is_reported():
     assert errors == ["timeline_dates: some events are missing: csb_check"]
 
 
+def test_missing_voting_day_is_reported():
+    errors = validate_election_config(_config(without=TimelineEvent.VOTING_DAY))
+
+    assert errors == ["timeline_dates: some events are missing: voting_day"]
+
+
 def test_missing_required_event_is_reported_next_to_an_optional_event():
     extra = [{"event": "candidate_vote_count", "date": "2025-12-16T09:00:00"}]
 
@@ -58,20 +64,20 @@ def test_missing_required_event_is_reported_next_to_an_optional_event():
 @pytest.mark.parametrize(
     ("extra", "expected_error"),
     [
-        ({"event": "recount", "date": "2025-12-16T09:00:00"}, "timeline_dates[4].event: is not one of"),
-        ({"date": "2025-12-16T09:00:00"}, "timeline_dates[4].event: required"),
-        ({"event": "candidate_vote_count"}, "timeline_dates[4].date: required"),
-        ({"event": "candidate_vote_count", "date": "16 december"}, "timeline_dates[4].date: '16 december' is not"),
+        ({"event": "recount", "date": "2025-12-16T09:00:00"}, "timeline_dates[5].event: is not one of"),
+        ({"date": "2025-12-16T09:00:00"}, "timeline_dates[5].event: required"),
+        ({"event": "candidate_vote_count"}, "timeline_dates[5].date: required"),
+        ({"event": "candidate_vote_count", "date": "16 december"}, "timeline_dates[5].date: '16 december' is not"),
         (
             {"event": "candidate_vote_count", "date": "2025-12-16T09:00:00+01:00"},
-            "timeline_dates[4].date: '2025-12-16T09:00:00+01:00' must be a naive datetime",
+            "timeline_dates[5].date: '2025-12-16T09:00:00+01:00' must be a naive datetime",
         ),
         (
             {"event": "candidate_vote_count", "date": "2025-12-16T09:00:00", "qualifier": "around"},
-            "timeline_dates[4].qualifier: is not one of",
+            "timeline_dates[5].qualifier: is not one of",
         ),
-        ("candidate_vote_count", "timeline_dates[4]: expected an object, got str"),
-        ({"event": ["candidate_vote_count"], "date": "2025-12-16T09:00:00"}, "timeline_dates[4].event: is not one of"),
+        ("candidate_vote_count", "timeline_dates[5]: expected an object, got str"),
+        ({"event": ["candidate_vote_count"], "date": "2025-12-16T09:00:00"}, "timeline_dates[5].event: is not one of"),
     ],
 )
 def test_malformed_timeline_date_is_reported(extra, expected_error):
@@ -87,7 +93,7 @@ def test_missing_required_event_and_malformed_date_are_both_reported():
     errors = validate_election_config(_config(without=TimelineEvent.CSB_CHECK, extra=extra))
 
     assert errors[0] == "timeline_dates: some events are missing: csb_check"
-    assert errors[1].startswith("timeline_dates[3].date: '16 december' is not")
+    assert errors[1].startswith("timeline_dates[4].date: '16 december' is not")
     assert len(errors) == 2
 
 

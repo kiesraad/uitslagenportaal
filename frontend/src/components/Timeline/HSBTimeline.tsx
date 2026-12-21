@@ -7,6 +7,7 @@ import {
    GSBVoteCountTimelineEntry,
    HSBVoteCountTimelineEntry,
    SBVoteCountTimelineEntry,
+   VotingDayTimelineEntry,
 } from "@/components/Timeline/TimelineEntry.tsx";
 
 type Props = Omit<TimelineContextProps, "variant">;
@@ -24,6 +25,7 @@ export function HSBTimeline({ dates, ...timelineProps }: Props) {
             <HSBVoteCountTimelineEntry />
             <GSBVoteCountTimelineEntry />
             <SBVoteCountTimelineEntry />
+            <VotingDayTimelineEntry />
          </Timeline>
       </div>
    );

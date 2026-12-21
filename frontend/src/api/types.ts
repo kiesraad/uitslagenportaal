@@ -22,6 +22,7 @@ export type TimelineVariant = "CSO" | "DSO" | "DEFAULT";
 export type EmlDates = Partial<Record<TimelineDateEvent, string | null>>;
 
 export type TimelineDateEvent =
+   | "voting_day"
    | "sb_vote_count"
    | "candidate_vote_count"
    | "municipality_vote_count"

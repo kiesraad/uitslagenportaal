@@ -149,6 +149,21 @@ export default function TimelineEntry({
    );
 }
 
+export function VotingDayTimelineEntry() {
+   const { t } = useLingui();
+
+   return (
+      <TimelineEntry event="voting_day" title={t`Dag van stemming`}>
+         <p>
+            <Trans>
+               Stembureaus zijn open de gehele dag zodat elke stemgerechtigde de mogelijkheid heeft tot het uitbrengen
+               van diens stem.
+            </Trans>
+         </p>
+      </TimelineEntry>
+   );
+}
+
 const SB_VOTE_COUNT_TITLES: Record<TimelineVariant, MessageDescriptor> = {
    CSO: msg`Sneltelling in de stembureaus`,
    DSO: msg`Telling in de stembureaus`,

@@ -28,15 +28,19 @@ def _completed_at(regions: QuerySet[Region], file_type: str) -> datetime | None:
     return max(firsts)
 
 
-def _dates(
+def _eml_dates(
     election_date: date | None,
     gemeenten: QuerySet[Region],
     kieskringen: QuerySet[Region],
     csbs: QuerySet[Region],
 ) -> dict[str, date | datetime | None]:
+    """
+    Get the timeline dates from the database, based on the dates parsed from EML files.
+    Also return the voting_day/sb_vote_count dates once a count is in: this means these events are set to 'done'.
+    """
     has_count = ElectionDocument.all_objects.filter(region__in=gemeenten, file_type=FileType.EML_510B).exists()
     return {
-        # Stembureaus count on the evening of election day, so that day is known once any count is in.
+        TimelineEvent.VOTING_DAY: election_date if has_count else None,
         TimelineEvent.SB_VOTE_COUNT: election_date if has_count else None,
         TimelineEvent.MUNICIPALITY_VOTE_COUNT: _completed_at(gemeenten, FileType.EML_510B),
         TimelineEvent.ELECTORAL_DISTRICT_VOTE_COUNT: _completed_at(kieskringen, FileType.EML_510C),
@@ -66,15 +70,15 @@ def region_eml_dates(region: Region) -> dict[str, date | datetime | None]:
         kieskringen = hsb_kieskringen(regions).filter(pk=hsb.pk if hsb else None)
 
     csbs = regions.filter(pk=region.pk if region.is_csb else region.csb_id)
-    return _dates(region.election.date, gemeenten, kieskringen, csbs)
+    return _eml_dates(region.election.election_config.date, gemeenten, kieskringen, csbs)
 
 
 def election_config_eml_dates(election_config: ElectionConfig) -> dict[str, date | datetime | None]:
     """The steps of the general timeline, over every region of the election."""
     regions = Region.objects.filter(election__election_config=election_config)
     election = election_config.elections.first()
-    return _dates(
-        election.date if election else None,
+    return _eml_dates(
+        election.election_config.date if election else None,
         regions.filter(region_category=RegionCategory.GEMEENTE),
         hsb_kieskringen(regions),
         regions.filter(region_category=election_config.csb_type),

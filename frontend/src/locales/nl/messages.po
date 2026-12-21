@@ -181,6 +181,10 @@ msgstr "Corrigendum proces-verbaal hoofdstembureau"
 msgid "Corrigendum proces-verbaal stembureau"
 msgstr "Corrigendum proces-verbaal stembureau"
 
+#: src/components/Timeline/TimelineEntry.tsx
+msgid "Dag van stemming"
+msgstr "Dag van stemming"
+
 #: src/components/Timeline/ElectionTimelineSection.tsx
 msgid "Databank verkiezinguitslag"
 msgstr "Databank verkiezinguitslag"
@@ -911,6 +915,10 @@ msgstr "stembureau {stationNumber}"
 #: src/utils/region.ts
 msgid "Stembureaus"
 msgstr "Stembureaus"
+
+#: src/components/Timeline/TimelineEntry.tsx
+msgid "Stembureaus zijn open de gehele dag zodat elke stemgerechtigde de mogelijkheid heeft tot het uitbrengen van diens stem."
+msgstr "Stembureaus zijn open de gehele dag zodat elke stemgerechtigde de mogelijkheid heeft tot het uitbrengen van diens stem."
 
 #: src/components/Footer.tsx
 msgid "Stemmen"

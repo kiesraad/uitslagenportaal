@@ -5,6 +5,7 @@ import TimelineEntry, {
    CsbResultPublishTimelineEntry,
    GSBVoteCountTimelineEntry,
    SBVoteCountTimelineEntry,
+   VotingDayTimelineEntry,
 } from "@/components/Timeline/TimelineEntry.tsx";
 
 type Props = Pick<TimelineContextProps, "dates" | "emlDates">;
@@ -30,6 +31,7 @@ export function GenericTimeline({ dates, emlDates }: Props) {
             </TimelineEntry>
             <GSBVoteCountTimelineEntry />
             <SBVoteCountTimelineEntry />
+            <VotingDayTimelineEntry />
          </Timeline>
       </div>
    );

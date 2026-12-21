@@ -8,6 +8,7 @@ import {
    HSBVoteCountTimelineEntry,
    MunicipalityRecountTimelineEntry,
    SBVoteCountTimelineEntry,
+   VotingDayTimelineEntry,
 } from "@/components/Timeline/TimelineEntry.tsx";
 
 type Props = TimelineContextProps;
@@ -31,6 +32,7 @@ export function GSBTimeline({ variant = "DEFAULT", dates, ...timelineProps }: Pr
             <HSBVoteCountTimelineEntry />
             <GSBVoteCountTimelineEntry />
             <SBVoteCountTimelineEntry />
+            <VotingDayTimelineEntry />
          </Timeline>
       </div>
    );

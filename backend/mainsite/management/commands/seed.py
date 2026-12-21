@@ -15,6 +15,7 @@ TIMELINE_DATES = [
     {"event": "electoral_district_vote_count", "date": (2, 9)},
     {"event": "municipality_vote_count", "date": (1, 9)},
     {"event": "sb_vote_count", "date": (0, 20)},
+    {"event": "voting_day", "date": (0, 8)},
 ]
 """Timeline of every seeded election. All seed dates are (days, hour) offsets from the election day, so a fresh seed
 is always visible."""

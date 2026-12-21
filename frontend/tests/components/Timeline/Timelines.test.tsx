@@ -41,6 +41,7 @@ describe("GenericTimeline", () => {
          "Optelling per kieskring",
          "Optelling per gemeente",
          "Telling in de stembureaus",
+         "Dag van stemming",
       ]);
    });
 });
@@ -52,6 +53,7 @@ describe("CSBTimeline", () => {
          "Centraal Stembureau controleert",
          "Optelling per gemeente",
          "Telling in de stembureaus",
+         "Dag van stemming",
       ]);
    });
 
@@ -75,6 +77,7 @@ describe("HSBTimeline", () => {
          "Optelling kieskring Noord",
          "Optelling per gemeente",
          "Telling in de stembureaus",
+         "Dag van stemming",
       ]);
    });
 });
@@ -96,6 +99,10 @@ describe("GSBTimeline", () => {
          "Nieuwe gemeentelijke optelling",
          "Onderzoek, hertelling en gecorrigeerde resultaten",
       ]);
+   });
+
+   it("starts with the voting day", () => {
+      expect(steps(<GSBTimeline dates={[]} region={gemeenteWithoutHsb} />).at(-1)).toBe("Dag van stemming");
    });
 
    it("has no variant description by default", () => {
@@ -120,6 +127,7 @@ describe("SBTimeline", () => {
          "Optelling per gemeente",
          "Telling per lijst en kandidaat",
          "Sneltelling in de stembureaus",
+         "Dag van stemming",
       ]);
    });
 
