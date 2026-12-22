@@ -25,6 +25,8 @@ MAX_STEP_PITCHES = 1.5
 """How many pitches the step between consecutive boxes of a column may be before a row is taken as missing."""
 MAX_ALIGNMENT_PITCHES = 0.5
 """How far the first row of a table may lie from the row beside it in the table next to it, in pitches."""
+MAX_COUNT_OVERLAP_SHARE = 0.5
+"""How much of the smaller of two count boxes may lie in the other before they are taken to hold the same count."""
 COUNT_DETECTOR = CountFieldDetector()
 """Reads the descriptions that name the count boxes; `extract_crops --areas rules` places the counts with it too."""
 
@@ -147,9 +149,29 @@ def table_ranges(
     return ranges
 
 
+def overlap_share(first: Box, second: Box) -> float:
+    """The area two boxes have in common, as a share of the smaller box's area."""
+    x, y, w, h = first
+    other_x, other_y, other_w, other_h = second
+    common_width = max(0, min(x + w, other_x + other_w) - max(x, other_x))
+    common_height = max(0, min(y + h, other_y + other_h) - max(y, other_y))
+    return common_width * common_height / min(w * h, other_w * other_h)
+
+
+def distinct_count_boxes(fields: list[Field]) -> list[Box]:
+    """The `count` boxes, leaving out each that mostly overlaps one with a higher score, or an earlier one with the
+    same score: the detector can box one count twice, around its digits and around its whole cell."""
+    counts = [field for field in fields if field.kind == "count"]
+    kept = []
+    for index in sorted(range(len(counts)), key=lambda i: counts[i].score, reverse=True):
+        if all(overlap_share(counts[index].box, counts[i].box) <= MAX_COUNT_OVERLAP_SHARE for i in kept):
+            kept.append(index)
+    return [counts[i].box for i in sorted(kept)]
+
+
 def list_total(fields: list[Field]) -> Box | None:
-    """The box of the list's total on a list page: its one count box, if there is one."""
-    totals = [field.box for field in fields if field.kind == "count"]
+    """The box of the list's total on a list page: its one distinct count box, if there is one."""
+    totals = distinct_count_boxes(fields)
     return totals[0] if len(totals) == 1 else None
 
 
@@ -163,20 +185,28 @@ def printed_position(field: str) -> tuple[int, int]:
 
 
 def count_names(gray: np.ndarray, fields: list[Field]) -> list[tuple[str, Box]]:
-    """The field and box of each count box on a count page, in printed order, named by the description whose line has
-    its vertical centre in the box's row. A box without a description or with several, or out of order, is left out."""
+    """The field and box of each distinct count box on a count page, in printed order, named by the description whose
+    line has its vertical centre in the box's row. A box without a description, with different ones, or out of order is
+    left out."""
     lines = COUNT_DETECTOR.description_lines(gray)
-    boxes = [field.box for field in fields if field.kind == "count"]
+    boxes = distinct_count_boxes(fields)
+
+    def centre(line: Line) -> float:
+        return line.top + line.height / 2
 
     def inside(box: Box, line: Line) -> bool:
-        return box[1] <= line.top + line.height / 2 < box[1] + box[3]
+        return box[1] <= centre(line) < box[1] + box[3]
 
     named = {}
     for box in boxes:
         found = [(name, line) for name, line in lines if inside(box, line)]
+        if len({name for name, _ in found}) != 1:
+            continue
+        # One description can be read at several heights.
+        nearest = min(found, key=lambda item: abs(centre(item[1]) - (box[1] + box[3] / 2)))
         # A description read in two boxes, where they overlap, names neither.
-        if len(found) == 1 and sum(inside(other, found[0][1]) for other in boxes) == 1:
-            named[found[0]] = box
+        if sum(inside(other, nearest[1]) for other in boxes) == 1:
+            named[nearest] = box
     order = sorted({name for name, _ in named}, key=printed_position)
     candidates = sorted(named, key=lambda item: (printed_position(item[0]), item[1].top))
     return [(name, named[name, line]) for name, line in in_order(candidates, order)]

@@ -214,6 +214,21 @@ def test_table_ranges_starts_a_list_over_when_told_to():
     assert table_ranges(pages, starts_over) == [range(0, 2), range(2, 4), range(0, 2), range(2, 4)]
 
 
+INNER_BOX = (388, 905, 193, 83)
+OUTER_BOX = (284, 895, 295, 113)
+"""Two detections of one count, the inner one almost wholly inside the outer one."""
+
+DOUBLE_BOX_SCORES = pytest.mark.parametrize(
+    "inner_score, outer_score, kept",
+    [(0.69, 1.0, OUTER_BOX), (1.0, 0.69, INNER_BOX), (0.9, 0.9, INNER_BOX)],
+    ids=["outer scores higher", "inner scores higher", "same score, inner first"],
+)
+
+
+def double_box(inner_score: float, outer_score: float) -> list[Field]:
+    return [Field("count", INNER_BOX, inner_score), Field("count", OUTER_BOX, outer_score)]
+
+
 def test_list_total_is_none_without_a_count_box():
     assert list_total(list_column(200, rows=2)) is None
 
@@ -226,6 +241,11 @@ def test_list_total_is_the_one_count_box():
 
 def test_list_total_is_none_with_several_count_boxes():
     assert list_total(count_column(1500, rows=2)) is None
+
+
+@DOUBLE_BOX_SCORES
+def test_list_total_takes_the_higher_scoring_of_two_boxes_around_one_count(inner_score, outer_score, kept):
+    assert list_total(double_box(inner_score, outer_score)) == kept
 
 
 GRAY = np.full((10, 10), 255, np.uint8)
@@ -242,6 +262,36 @@ def line_at(top: int) -> Line:
 def named(fields: list[Field], lines: list[tuple[str, Line]]) -> list[tuple[str, tuple]]:
     with mock.patch.object(CountFieldDetector, "description_lines", return_value=lines):
         return count_names(GRAY, fields)
+
+
+@DOUBLE_BOX_SCORES
+def test_count_names_keeps_the_higher_scoring_of_two_boxes_around_one_count(inner_score, outer_score, kept):
+    below = Field("count", (286, 1139, 294, 112), 1.0)
+    lines = [("I", Line(940, 27, 1300, None)), ("J", Line(1183, 26, 1300, None))]
+
+    assert named([*double_box(inner_score, outer_score), below], lines) == [("I", kept), ("J", below.box)]
+
+
+def test_count_names_keeps_boxes_of_adjacent_rows_that_overlap_slightly():
+    fields = [count_box(100), count_box(150)]
+    lines = [("A", line_at(110)), ("B", line_at(160))]
+
+    assert named(fields, lines) == [("A", fields[0].box), ("B", fields[1].box)]
+
+
+def test_count_names_names_a_box_with_two_lines_of_one_description_once():
+    fields = [Field("count", (331, 677, 204, 87), 1.0), Field("count", (331, 920, 204, 87), 1.0)]
+    lines = [("I", Line(672, 96, 1300, None)), ("I", Line(712, 28, 1300, None)), ("J", Line(957, 26, 1300, None))]
+
+    assert named(fields, lines) == [("I", fields[0].box), ("J", fields[1].box)]
+
+
+def test_count_names_goes_by_the_line_nearest_the_middle_of_the_box():
+    fields = [count_box(100), count_box(150)]
+    # The second A also lies in the box below, which its first line does not.
+    lines = [("A", line_at(110)), ("A", line_at(135)), ("B", line_at(170))]
+
+    assert named(fields, lines) == [("A", fields[0].box)]
 
 
 def test_count_names_names_each_box_by_the_description_at_its_row():
@@ -266,8 +316,8 @@ def test_count_names_leaves_out_a_box_with_two_descriptions():
 
 
 def test_count_names_leaves_out_a_description_in_two_overlapping_boxes():
-    fields = [count_box(100), count_box(130), count_box(300)]
-    lines = [("A", line_at(110)), ("B", line_at(310))]
+    fields = [count_box(100), count_box(150), count_box(300)]
+    lines = [("A", line_at(135)), ("B", line_at(310))]
 
     assert [name for name, _ in named(fields, lines)] == ["B"]
 
