@@ -197,7 +197,12 @@ def get_args():
     parser.add_argument(
         "labels", type=Path, nargs="?", default=Path("ml/data/field-labels"), help="field_labels output"
     )
-    parser.add_argument("--pages", type=Path, default=Path("ml/data/crops/pages.csv"), help="extract_crops pages.csv")
+    parser.add_argument(
+        "--pages",
+        type=Path,
+        default=Path("ml/data/crops-rules/pages.csv"),
+        help="pages.csv of extract_crops --areas rules, as the pages of field-labels are deskewed by the rules",
+    )
     parser.add_argument(
         "--hand-labels",
         type=Path,

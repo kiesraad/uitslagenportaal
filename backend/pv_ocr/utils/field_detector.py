@@ -4,7 +4,6 @@ group."""
 import json
 from functools import partial
 from pathlib import Path
-from typing import NamedTuple
 
 import cv2
 import numpy as np
@@ -15,7 +14,7 @@ from torchvision.models.detection import FasterRCNN
 from torchvision.models.detection.anchor_utils import AnchorGenerator
 from torchvision.models.detection.backbone_utils import resnet_fpn_backbone
 
-from pv_ocr.utils.vote_tables import Box
+from pv_ocr.utils.detected_field import Field
 
 FIELD_CLASSES = ("list", "count")
 """The kinds of area, as labels 1 and 2; 0 is the background."""
@@ -29,12 +28,6 @@ only suits pretrained weights."""
 MAX_FIELDS_PER_PAGE = 200
 MIN_FIELD_SCORE = 0.5
 """The least score of a detection taken as a field."""
-
-
-class Field(NamedTuple):
-    kind: str  # one of FIELD_CLASSES
-    box: Box
-    score: float
 
 
 def page_tensor(gray: np.ndarray) -> torch.Tensor:

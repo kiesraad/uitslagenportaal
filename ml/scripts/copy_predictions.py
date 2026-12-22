@@ -11,30 +11,26 @@ import csv
 import json
 import re
 from collections import defaultdict
-from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
 
+from pv_ocr.utils.field_areas import (
+    CANDIDATES_PER_TABLE,
+    MAX_ALIGNMENT_PITCHES,
+    UnevenColumn,
+    check_column,
+    column_steps,
+    split_columns,
+)
 from pv_ocr.utils.pv_toc import LIST_CONTENTS, PageContent
 from pv_ocr.utils.vote_tables import Box
-from scripts.extract_crops import CANDIDATES_PER_TABLE, candidate_table
-from scripts.field_labels import TOTAL_SUFFIX, box_iou, page_key
+from scripts.extract_crops import TOTAL_SUFFIX, candidate_table
+from scripts.field_labels import box_iou, page_key
 from scripts.label_corrections import candidate_number
 
 MIN_PAIR_IOU = 0.4
 """How much a predicted box must overlap a labelled box of its class to take its field name."""
-MIN_COLUMN_GAP_ROWS = 2
-"""How many row heights apart the left edges of two boxes must lie for them to be in different tables."""
-MAX_WIDTH_DEVIATION_SHARE = 0.2
-"""How much the widths in a column may differ, as a share of the median box height; loose: copied pages are checked
-by eye."""
-MIN_STEP_PITCHES = 0.5
-"""How many pitches the step between consecutive boxes of a column must be, or one of them is not a row."""
-MAX_STEP_PITCHES = 1.5
-"""How many pitches the step between consecutive boxes of a column may be before a row is taken as missing."""
-MAX_ALIGNMENT_PITCHES = 0.5
-"""How far the first row of a table may lie from the row beside it in the numbered table next to it, in pitches."""
 ENTRY_NOTE = "copied from the field detector's predictions"
 """The `note` of the entries written."""
 
@@ -52,7 +48,12 @@ def get_args():
     parser.add_argument("--totals-only", action="store_true", help="Write only the predicted totals of the pages")
     parser.add_argument("--predictions", type=Path, default=Path("ml/data/field-errors.json"))
     parser.add_argument("--labels", type=Path, default=Path("ml/data/field-labels"), help="field_labels output")
-    parser.add_argument("--crops", type=Path, default=Path("ml/data/crops"), help="extract_crops output")
+    parser.add_argument(
+        "--crops",
+        type=Path,
+        default=Path("ml/data/crops-rules"),
+        help="extract_crops --areas rules output, as the pages of field-labels are deskewed by the rules",
+    )
     parser.add_argument("--hand-labels", type=Path, default=Path("ml/data/area-labels.json"))
     parser.add_argument("--total-labels", type=Path, default=Path("ml/data/total-labels.json"))
     parser.add_argument("--dry-run", action="store_true", help="Print the entries instead of writing them")
@@ -80,35 +81,6 @@ def pair_boxes(
     return pairs
 
 
-def split_columns(boxes: list[Box]) -> list[list[int]]:
-    """The indices of the boxes by table, left to right, each from top to bottom."""
-    height = float(np.median([h for _, _, _, h in boxes]))
-    order = sorted(range(len(boxes)), key=lambda i: boxes[i][0])
-    columns = [[order[0]]]
-    for previous, index in pairwise(order):
-        if boxes[index][0] - boxes[previous][0] > MIN_COLUMN_GAP_ROWS * height:
-            columns.append([])
-        columns[-1].append(index)
-    return [sorted(column, key=lambda i: boxes[i][1]) for column in columns]
-
-
-def column_steps(boxes: list[Box], column: list[int]) -> list[int]:
-    return [boxes[b][1] - boxes[a][1] for a, b in pairwise(column)]
-
-
-def check_column(boxes: list[Box], column: list[int], pitch: float):
-    """Raise `Unnameable` when the widths in the column differ, a row looks missing or a box is not a row, as each of
-    them would shift the numbers below it."""
-    widths = [boxes[i][2] for i in column]
-    height = float(np.median([boxes[i][3] for i in column]))
-    if max(widths) - min(widths) > MAX_WIDTH_DEVIATION_SHARE * height:
-        raise Unnameable(f"widths {min(widths):.0f} to {max(widths):.0f} in the column at x={boxes[column[0]][0]:.0f}")
-    if any(step > MAX_STEP_PITCHES * pitch for step in column_steps(boxes, column)):
-        raise Unnameable(f"a row missing in the column at x={boxes[column[0]][0]:.0f}")
-    if any(step < MIN_STEP_PITCHES * pitch for step in column_steps(boxes, column)):
-        raise Unnameable(f"a box between the rows of the column at x={boxes[column[0]][0]:.0f}")
-
-
 def number_from(column: list[int], anchors: dict[int, int]) -> dict[int, int]:
     """The candidate number of each box in the column, counted on from the numbered box nearest to it; `check_column`
     makes sure the column misses no row, and its rows differ too much in height to count by pitch."""
@@ -131,7 +103,10 @@ def number_candidates(boxes: list[Box], named: dict[int, int]) -> dict[int, int]
     for index, column in enumerate(columns):
         steps = column_steps(boxes, column)
         pitches[index] = float(np.median(steps)) if steps else page_pitch
-        check_column(boxes, column, pitches[index])
+        try:
+            check_column(boxes, column, pitches[index])
+        except UnevenColumn as reason:
+            raise Unnameable(str(reason)) from reason
         anchors = {i: named[i] for i in column if i in named}
         if anchors:
             numbers |= number_from(column, anchors)
@@ -269,7 +244,9 @@ def main():
     with (args.crops / "crops.csv").open() as file:
         crop_fields = defaultdict(list)
         for row in csv.DictReader(file):
-            crop_fields[page_key(row)].append(row["field"])
+            # Only the candidates; a list's total has no candidate number.
+            if not row["field"].endswith(TOTAL_SUFFIX):
+                crop_fields[page_key(row)].append(row["field"])
     entries = json.loads(args.hand_labels.read_text())
     totals = {
         page_key(total): total

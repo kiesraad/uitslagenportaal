@@ -1,8 +1,10 @@
 """The training data of the field detector: the vote pages, deskewed and scaled, with the count and list areas on each.
 
-The areas come from the rule-based detectors in `extract_crops`, fitted to the printed form by `label_corrections`,
-checked by `label_checks`, and replaced by `area-labels.json` where a page was drawn or corrected by hand. To be frozen
-once `extract_crops` places the areas with the field detector, as its labels would then come from itself."""
+The areas come from the rule-based detectors, in the crops of `extract_crops --areas rules` (`data/crops-rules`), fitted
+to the printed form by `label_corrections`, checked by `label_checks`, and replaced by `area-labels.json` where a page
+was drawn or corrected by hand. Its output is a fixed set tracked with `dvc add`, not a pipeline stage, as
+`extract_crops` places the areas with the detector trained on it; run it by hand to curate the set, and `dvc add` it
+again."""
 
 import argparse
 import csv
@@ -20,14 +22,15 @@ import numpy as np
 from dvc import api
 
 from mainsite.utils.utils import parallel_map
+from pv_ocr.utils.field_areas import CANDIDATES_PER_TABLE
 from pv_ocr.utils.ocr import open_pdf, pdf_file, render_page
 from pv_ocr.utils.orientation import turn, upright
 from pv_ocr.utils.pv_toc import LIST_CONTENTS, PageContent
 from pv_ocr.utils.vote_tables import BLACK, Box, Detection, rotate, runs
 from scripts.extract_crops import (
     CANDIDATE_DETECTORS,
-    CANDIDATES_PER_TABLE,
     PRINTED_ORIGINALS_MODELS,
+    TOTAL_SUFFIX,
     candidate_table,
 )
 from scripts.label_checks import page_failures
@@ -48,8 +51,6 @@ from scripts.split import SPLITS
 
 logger = logging.getLogger(__name__)
 
-TOTAL_SUFFIX = "-total"
-"""Ends the name of the field of a list's total, `L<list>-total`."""
 JPEG_QUALITY = 95
 """Training adds JPEG artefacts anyway; PNG would take several times the space."""
 
@@ -952,7 +953,8 @@ def pages_by_pdf(crops: Path, split: Path, checks_file: str | None, hand_file: s
 
     areas = defaultdict(list)
     for row in rows:
-        if page_key(row) in kept:
+        # A list's total is found here by its own rules, as with the rule-based detectors' crops.
+        if page_key(row) in kept and not row["field"].endswith(TOTAL_SUFFIX):
             areas[page_key(row)].append((row["field"], tuple(int(row[key]) for key in ("x", "y", "width", "height"))))
     splits = gemeente_splits(split)
     checks = json.loads(Path(checks_file).read_text()) if checks_file else []
