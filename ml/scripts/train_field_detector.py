@@ -273,7 +273,7 @@ def train(config: dict, root: Path, output: Path, jobs: int):
     progress = {"epoch": 0, "best_f1": -1.0, "best_epoch": 0, "best_scores": {}, "run_id": None}
     best_weights = None
     name = output.name
-    discard_stale_checkpoints(CHECKPOINT_ROOT / name, config)
+    discard_stale_checkpoints(CHECKPOINT_ROOT / name, config, root / "labels.json")
     checkpoint = CHECKPOINT_ROOT / name / "last.pt"
     if checkpoint.exists():
         logger.info("Resuming from %s", checkpoint)

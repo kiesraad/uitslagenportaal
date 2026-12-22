@@ -40,7 +40,8 @@ def detections(
 
 def load(name: str, labels_dir: Path, pages_csv: Path) -> fo.Dataset:
     """A dataset of the pages in `labels.json`: the areas as `ground_truth`, the rows past the list as `ignored`, and
-    from `pages.csv` the rotation and the tables whose right border was estimated, to select on."""
+    from `pages.csv` the rotation (the detectors', also on hand pages) and the tables whose right border was
+    estimated, to select on."""
     labels = json.loads((labels_dir / "labels.json").read_text())
     with pages_csv.open() as file:
         pages = {(row["pdf"], int(row["page"])): row for row in csv.DictReader(file)}
@@ -157,10 +158,13 @@ def saved_view(dataset: fo.Dataset, args) -> fo.DatasetView:
     return view
 
 
-def export_tags(pages: fo.Dataset | fo.DatasetView, output: Path):
+def export_tags(pages: fo.Dataset | fo.DatasetView, output: Path, hand_labels: Path):
     """Write the tagged pages as `area-labels.json` takes them, with their tags: the areas as they are now, in the
-    pixels of the page rendered for `extract_crops` and turned by `rotation`, to correct and add there."""
+    pixels of the page rendered for `extract_crops` and turned by `rotation`, to correct and add there. A page drawn
+    by hand has the rotation of its entry in `hand_labels`, as `field_labels` renders it; the others the detectors'."""
     tagged = pages.match_tags(pages.distinct("tags"))
+    hand = json.loads(hand_labels.read_text()) if len(tagged.match(F("source") == "hand")) else []
+    hand_rotations = {(drawn["pdf"], int(drawn["page"])): float(drawn.get("rotation", 0.0)) for drawn in hand}
     exported = []
     for sample in tagged:
         to_page = (sample.width / sample.scale, sample.height / sample.scale)
@@ -170,7 +174,7 @@ def export_tags(pages: fo.Dataset | fo.DatasetView, output: Path):
                 "page": sample.page,
                 "model": sample.model,
                 "content": sample.content,
-                "rotation": sample.rotation,
+                "rotation": hand_rotations[sample.pdf, sample.page] if sample.source == "hand" else sample.rotation,
                 "past_list": sample.past_list,
                 "tags": sample.tags,
                 "areas": {
@@ -189,6 +193,12 @@ def get_args():
         "labels", type=Path, nargs="?", default=Path("ml/data/field-labels"), help="field_labels output"
     )
     parser.add_argument("--pages", type=Path, default=Path("ml/data/crops/pages.csv"), help="extract_crops pages.csv")
+    parser.add_argument(
+        "--hand-labels",
+        type=Path,
+        default=Path("ml/data/area-labels.json"),
+        help="The hand-drawn pages, for the export",
+    )
     parser.add_argument("--name", default="field-labels", help="The FiftyOne dataset; another one keeps its own tags")
     parser.add_argument("--reload", action="store_true", help="Load labels.json again, which drops the tags given")
     parser.add_argument("--predictions", type=Path, help="Add the fields field_errors.py found, from this JSON-file")
@@ -231,7 +241,7 @@ def main():
         tags = ", ".join(f"{tag} {count}" for tag, count in sorted(pages.count_sample_tags().items()))
         print(f"{args.view}: {len(pages)} pages; tagged: {tags or 'none'}")
     if args.export_tags:
-        export_tags(pages, args.export_tags)
+        export_tags(pages, args.export_tags, args.hand_labels)
         return
     session = fo.launch_app(pages, port=args.port, remote=not args.browser)
     session.wait()

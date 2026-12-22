@@ -667,7 +667,7 @@ def total_right_borders(
         # The edge may lie a few rows off the band's, and a run that starts away from `left` is not the box's.
         runs_from_left = (
             longest_run(gray[row, left:reach] < paper - MIN_BORDER_CONTRAST, MAX_EDGE_BREAK_PIXELS)
-            for row in range(edge - EDGE_REACH_PIXELS, edge + EDGE_REACH_PIXELS + 1)
+            for row in range(max(edge - EDGE_REACH_PIXELS, 0), min(edge + EDGE_REACH_PIXELS + 1, gray.shape[0]))
         )
         ends.append(max((stop for start, stop in runs_from_left if start <= MAX_EDGE_BREAK_PIXELS), default=0))
     grid = [grid_end] if len(chain) >= MIN_GRID_LINES else []
