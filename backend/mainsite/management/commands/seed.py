@@ -7,7 +7,7 @@ from django.utils import timezone
 from election.models import ElectionConfig, TimelineDate
 
 ELECTION_DAY_AGE_DAYS = 7
-"""How long ago the seeded election day is; well inside the three months an election stays visible."""
+"""How long ago the seed's reference day is; well inside the three months an election stays visible."""
 
 TIMELINE_DATES = [
     {"event": "csb_result_publish", "date": (3, 16)},
@@ -17,8 +17,8 @@ TIMELINE_DATES = [
     {"event": "sb_vote_count", "date": (0, 20)},
     {"event": "voting_day", "date": (0, 8)},
 ]
-"""Timeline of every seeded election. All seed dates are (days, hour) offsets from the election day, so a fresh seed
-is always visible."""
+"""Timeline of every seeded election, as (days, hour) offsets from that election's own day. The other seed dates are
+offsets from the reference day, so a fresh seed is always visible."""
 
 WS2023_ELECTION_SEED = {
     "election": {
@@ -119,9 +119,9 @@ class Command(BaseCommand):
         today = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
         election_day = today - timedelta(days=ELECTION_DAY_AGE_DAYS)
 
-        def seed_date(offset):
+        def seed_date(offset, day=election_day):
             days, hour = offset
-            return election_day + timedelta(days=days, hours=hour)
+            return day + timedelta(days=days, hours=hour)
 
         for item in data:
             election_data = item["election"]
@@ -138,10 +138,11 @@ class Command(BaseCommand):
                 gh_counting_results_branch=election_data.get("gh_counting_results_branch"),
                 gh_exchange_branch=election_data.get("gh_exchange_branch"),
             )
+            own_day = election_day + timedelta(days=election_data["date"][0])
             for date_data in item.get("timeline_dates", []):
                 TimelineDate.objects.create(
                     election_config=election_config,
                     event=date_data["event"],
-                    date=seed_date(date_data["date"]),
+                    date=seed_date(date_data["date"], own_day),
                 )
             self.stdout.write("Elections seeded")

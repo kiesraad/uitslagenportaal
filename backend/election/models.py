@@ -133,7 +133,6 @@ class TimelineEvent(models.TextChoices):
     @classmethod
     def required(cls) -> set[str]:
         return {
-            cls.VOTING_DAY,
             cls.SB_VOTE_COUNT,
             cls.MUNICIPALITY_VOTE_COUNT,
             cls.CSB_CHECK,

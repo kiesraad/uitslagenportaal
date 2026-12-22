@@ -6,7 +6,7 @@ from django.core.cache import cache
 from django.db import transaction
 from redis.exceptions import LockError
 
-from election.models import ElectionConfig, ElectionDocument, TimelineDate
+from election.models import ElectionConfig, ElectionDocument, TimelineDate, TimelineEvent
 from election.utils import delete_stored_documents, folder_prefixes, tz_aware_from_isoformat
 from file_import.utils.github_eml_file_handler import LOCK_TIMEOUT, GithubEmlFileHandler
 
@@ -122,7 +122,13 @@ def _save_election_config(
     election_config.save()
 
     election_config.timeline_dates.all().delete()
-    for entry_data in data.get("timeline_dates", []):
+    timeline_dates: list[dict] = list(data.get("timeline_dates", []))
+
+    # voting_day is optional in the file and defaults to the election date
+    if not any(entry["event"] == TimelineEvent.VOTING_DAY for entry in timeline_dates):
+        timeline_dates.append({"event": TimelineEvent.VOTING_DAY, "date": election_data["date"]})
+
+    for entry_data in timeline_dates:
         TimelineDate.objects.create(
             election_config=election_config,
             event=entry_data["event"],

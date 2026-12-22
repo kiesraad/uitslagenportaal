@@ -7,7 +7,8 @@ from election.models import TimelineDateQualifier, TimelineEvent
 _TIMELINE_DATE_TEMPLATE = {
     "event": (
         f"string, one of {', '.join(TimelineEvent.values)}; "
-        f"an entry is required for each of {', '.join(sorted(TimelineEvent.required()))}"
+        f"an entry is required for each of {', '.join(sorted(TimelineEvent.required()))}; "
+        f"{TimelineEvent.VOTING_DAY} defaults to election.date when omitted"
     ),
     "date": "ISO 8601 datetime, e.g. 2025-12-15T11:00:00",
     "qualifier": f"string, optional, one of {', '.join(TimelineDateQualifier.values)}, defaults to all_day",

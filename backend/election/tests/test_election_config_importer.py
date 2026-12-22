@@ -1,3 +1,4 @@
+import copy
 import json
 import threading
 
@@ -48,6 +49,7 @@ def test_import_creates_a_new_election_config_with_its_timeline_dates():
     assert config.label == "Tweede Kamer Verkiezingen 2025"
     assert config.source_hash == hash_election_config_data(MINIMAL_DATA)
     assert set(config.timeline_dates.values_list("event", "date", "qualifier")) == {
+        (TimelineEvent.VOTING_DAY, config.date, TimelineDateQualifier.ALL_DAY),
         (TimelineEvent.SB_VOTE_COUNT, tz_aware_from_isoformat("2025-12-15T11:00:00"), TimelineDateQualifier.ALL_DAY),
         (
             TimelineEvent.CSB_RESULT_PUBLISH,
@@ -55,6 +57,28 @@ def test_import_creates_a_new_election_config_with_its_timeline_dates():
             TimelineDateQualifier.EXPECTED,
         ),
     }
+
+
+@pytest.mark.django_db
+def test_import_keeps_a_voting_day_given_in_the_file():
+    data = copy.deepcopy(MINIMAL_DATA)
+    data["timeline_dates"].append({"event": "voting_day", "date": "2025-04-13T08:00:00", "qualifier": "expected"})
+
+    config = import_election_config(data)
+
+    voting_day = config.timeline_dates.get(event=TimelineEvent.VOTING_DAY)
+    assert voting_day.date == tz_aware_from_isoformat("2025-04-13T08:00:00")
+    assert voting_day.qualifier == TimelineDateQualifier.EXPECTED
+
+
+@pytest.mark.django_db
+def test_import_does_not_modify_the_data_it_is_given():
+    data = copy.deepcopy(MINIMAL_DATA)
+    expected = copy.deepcopy(data)
+
+    import_election_config(data)
+
+    assert data == expected
 
 
 @pytest.mark.django_db
@@ -69,6 +93,7 @@ def test_import_updates_an_existing_config_in_place_and_replaces_timeline_dates(
     assert config.label == "Tweede Kamer Verkiezingen 2025"
     assert config.source_hash == hash_election_config_data(MINIMAL_DATA)
     assert set(config.timeline_dates.values_list("event", flat=True)) == {
+        TimelineEvent.VOTING_DAY,
         TimelineEvent.SB_VOTE_COUNT,
         TimelineEvent.CSB_RESULT_PUBLISH,
     }
