@@ -165,8 +165,9 @@ def field_detector_path(args: argparse.Namespace) -> Path | None:
 def field_detector(path: Path) -> FieldDetectionNetwork:
     """The field detector, loaded once per worker process; on a GPU if there is one."""
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    # The workers already run in parallel, and more threads each only compete.
-    if device == "cpu" and multiprocessing.parent_process():
+    # The workers already run in parallel, and more threads each only compete, also for the CPU's share of the work on
+    # a GPU.
+    if multiprocessing.parent_process():
         torch.set_num_threads(1)
     return FieldDetectionNetwork.load(path).to(device)
 
