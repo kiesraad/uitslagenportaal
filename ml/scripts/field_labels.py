@@ -1,3 +1,9 @@
+"""The training data of the field detector: the vote pages, deskewed and scaled, with the count and list areas on each.
+
+The areas come from the rule-based detectors in `extract_crops`, fitted to the printed form by `label_corrections`,
+checked by `label_checks`, and replaced by `area-labels.json` where a page was drawn or corrected by hand. To be frozen
+once `extract_crops` places the areas with the field detector, as its labels would then come from itself."""
+
 import argparse
 import csv
 import json
@@ -999,10 +1005,7 @@ def main():
     areas: pages with an area for every field, and the pages drawn or corrected by hand. On count pages the empty
     `E.<list>` rows of a template are labelled where printed. On list pages the rows past the list's last candidate
     are labelled as the next candidates where the detectors find them consistently and their number is printed, and
-    ignored where not. Whole tables past the list come from the other pages of the same gemeente and model.
-
-    The areas come from the rule-based detectors until a page is corrected by hand; to be frozen once
-    `extract_crops` places the areas with the field detector, as its labels would then come from itself."""
+    ignored where not. Whole tables past the list come from the other pages of the same gemeente and model."""
     params = api.params_show()
     args = get_args()
     root, crops, output = Path(args.dir), Path(args.crops), Path(args.output)

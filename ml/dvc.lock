@@ -1068,8 +1068,8 @@ stages:
       size: 26649
     - path: scripts/field_labels.py
       hash: md5
-      md5: 7f72eceda8f169cef85003e54ddaec73
-      size: 53588
+      md5: 7b3dd8f770871ee04dd1ff47a02e4272
+      size: 53847
     - path: scripts/label_checks.py
       hash: md5
       md5: b2d0e628ea208a0ff3ecd37b0525ce04

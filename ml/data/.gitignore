@@ -6,7 +6,6 @@
 /models
 /train-checkpoints
 /field-labels
-/field-label-checks
 /tagged-pages.json
 /field-errors.json
 /copy-tags.json
