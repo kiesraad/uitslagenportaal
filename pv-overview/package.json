@@ -1,0 +1,35 @@
+{
+   "name": "pv-overview",
+   "private": true,
+   "version": "0.0.0",
+   "type": "module",
+   "scripts": {
+      "dev": "vite",
+      "build": "tsc -b && vite build",
+      "typecheck": "tsc -b",
+      "lint": "biome check",
+      "format": "biome check --write",
+      "test": "vitest run"
+   },
+   "dependencies": {
+      "@tanstack/react-query": "^5.101.0",
+      "react": "^19.2.0",
+      "react-dom": "^19.2.0",
+      "react-router": "8.5.5"
+   },
+   "devDependencies": {
+      "@biomejs/biome": "2.6.11",
+      "@tailwindcss/vite": "^4.3.3",
+      "@testing-library/jest-dom": "^8.0.0",
+      "@testing-library/react": "^16.3.2",
+      "@types/node": "^26.1.2",
+      "@types/react": "^19.2.17",
+      "@types/react-dom": "^19.2.3",
+      "@vitejs/plugin-react": "^6.0.4",
+      "jsdom": "^31.0.0",
+      "tailwindcss": "^4.3.3",
+      "typescript": "~6.0.3",
+      "vite": "^8.1.5",
+      "vitest": "^5.0.0"
+   }
+}

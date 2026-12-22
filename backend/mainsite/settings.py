@@ -34,6 +34,7 @@ INSTALLED_APPS = [
     "file_import.apps.FileImportConfig",
     "pv_scraper.apps.PvScraperConfig",
     "pv_ocr.apps.PvOcrConfig",
+    "pv_overview.apps.PvOverviewConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",

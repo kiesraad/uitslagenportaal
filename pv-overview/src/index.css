@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+/* The portal's colours, copied so this app stands on its own. */
+@theme {
+   --font-sans: "DM Sans", "Source Sans 3", "Trebuchet MS", Arial, sans-serif;
+   --color-blue-50: #f4f7fa;
+   --color-blue-100: #e5ebf4;
+   --color-blue-200: #b5c8e0;
+   --color-blue-500: #01689b;
+   --color-blue-900: #0e2640;
+   --color-found: #24763a;
+   --color-missing: #b42318;
+}
+
+@layer base {
+   body {
+      @apply bg-white text-gray-900;
+   }
+   h1 {
+      @apply text-3xl font-bold;
+   }
+   h2 {
+      @apply text-xl font-bold;
+   }
+   a {
+      @apply text-blue-500 underline;
+   }
+   th {
+      @apply px-3 py-2 text-left align-bottom font-semibold;
+   }
+   td {
+      @apply px-3 py-2 align-top;
+   }
+   :focus-visible {
+      @apply outline-2 outline-offset-2 outline-blue-500;
+   }
+   /* Focused after navigation, but not interactive. */
+   h1:focus {
+      outline: none;
+   }
+}

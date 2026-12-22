@@ -59,10 +59,10 @@ services:
       service: backend
     # Celery has no autoreloader of its own, so watchfiles restarts the worker whenever a .py file changes.
     # Uses polling under windows. Only Python files in app directories are watched. The SIGINT timeout lets a running
-    # task finish.
+    # task finish. Beat's schedule file is a SQLite database, which fails to lock on a folder shared with the host.
     command: >
       watchfiles --filter python --sigint-timeout 30
-      "celery -A mainsite worker --beat -Q celery,ocr --loglevel=INFO"
+      "celery -A mainsite worker --beat --schedule=/tmp/celerybeat-schedule -Q celery,ocr --loglevel=INFO"
     environment:
       WATCHFILES_POLL_DELAY_MS: "1000"
     depends_on: !reset []
@@ -134,6 +134,20 @@ services:
     depends_on:
       - backend
       - frontend
+
+  # Internal dashboard of missing PVs on http://localhost:8090; see pv-overview/README.md.
+  pv-overview:
+    build: ./pv-overview
+    profiles:
+      - pv-overview
+    environment:
+      BACKEND_ORIGIN: http://backend:8000
+      PV_OVERVIEW_USERNAME: ${PV_OVERVIEW_USERNAME-pv-overview}
+      PV_OVERVIEW_PASSWORD: ${PV_OVERVIEW_PASSWORD-password}
+    ports:
+      - "8090:80"
+    depends_on:
+      - backend
 
   db:
     image: postgres:16
