@@ -16,11 +16,11 @@ from playwright_tests.election_states import (
     ep_definition,
     tk_definition,
 )
-from playwright_tests.timeline import CHECK, GSB, SB, expect_timeline_steps
+from playwright_tests.timeline import CHECK, GSB, SB, VOTING_DAY, expect_timeline_steps
 
 # Nederland spans several kieskringen, so only a kieskring's own pages have an HSB step.
-CSB_STEPS = ["De Kiesraad publiceert de uitslag", CHECK, GSB, SB]
-ROTTERDAM_STEPS = ["De Kiesraad publiceert de uitslag", CHECK, "Optelling kieskring Rotterdam", GSB, SB]
+CSB_STEPS = ["De Kiesraad publiceert de uitslag", CHECK, GSB, SB, VOTING_DAY]
+ROTTERDAM_STEPS = ["De Kiesraad publiceert de uitslag", CHECK, "Optelling kieskring Rotterdam", GSB, SB, VOTING_DAY]
 
 pytestmark = [
     pytest.mark.playwright,

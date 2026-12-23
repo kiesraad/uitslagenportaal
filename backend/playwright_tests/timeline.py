@@ -13,6 +13,7 @@ STATUS = r", (afgerond|bezig|nog niet gestart)$"
 CHECK = "Centraal Stembureau controleert"
 GSB = "Optelling per gemeente"
 SB = "Telling in de stembureaus"
+VOTING_DAY = "Dag van stemming"
 
 
 def timeline(page: Page) -> Locator:

@@ -8,6 +8,7 @@ import TimelineEntry, {
    HSBVoteCountTimelineEntry,
    MunicipalityRecountTimelineEntry,
    SBVoteCountTimelineEntry,
+   VotingDayTimelineEntry,
 } from "@/components/Timeline/TimelineEntry.tsx";
 
 type Props = TimelineContextProps;
@@ -44,6 +45,7 @@ export function SBTimeline({ variant = "DEFAULT", dates, ...timelineProps }: Pro
                </TimelineEntry>
             )}
             <SBVoteCountTimelineEntry />
+            <VotingDayTimelineEntry />
          </Timeline>
       </div>
    );

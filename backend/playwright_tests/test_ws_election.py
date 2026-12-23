@@ -21,7 +21,7 @@ from playwright_tests.election_states import (
     visible_config,
     ws_definition,
 )
-from playwright_tests.timeline import CHECK, GSB, SB, expect_timeline_steps, timeline
+from playwright_tests.timeline import CHECK, GSB, SB, VOTING_DAY, expect_timeline_steps, timeline
 
 pytestmark = pytest.mark.playwright
 
@@ -29,7 +29,7 @@ _seeded = pytest.mark.usefixtures("seeded_database")
 
 # Scheldestromen is a single kieskring, which its CSB counts: there is no HSB step.
 WS_PUBLISH = "Waterschap Scheldestromen publiceert de uitslag"
-WS_STEPS = [WS_PUBLISH, CHECK, GSB, SB]
+WS_STEPS = [WS_PUBLISH, CHECK, GSB, SB, VOTING_DAY]
 
 
 @_seeded
@@ -192,7 +192,7 @@ def test_one_election_config_has_empty_region_lists_and_a_timeline(page: Page):
     expect(page.get_by_role("heading", name="Hoe komt de uitslag tot stand?")).to_be_visible()
     # Without a region the timeline is generic, and includes the kieskring step.
     expect_timeline_steps(
-        page, ["Het Centraal Stembureau publiceert de uitslag", CHECK, "Optelling per kieskring", GSB, SB]
+        page, ["Het Centraal Stembureau publiceert de uitslag", CHECK, "Optelling per kieskring", GSB, SB, VOTING_DAY]
     )
 
     home_election_link(page, WS_LABEL).click()
@@ -278,10 +278,10 @@ def test_after_borsele_telling_goes_and_csb_are_still_unpublished(page: Page):
     # Borsele counts centrally: a quick count, and on a stembureau page the candidate count after it.
     page.get_by_role("link", name=re.compile(r"Heinkenszand")).click()
     expect(timeline(page).get_by_text(cso_description)).to_be_visible()
-    expect_timeline_steps(page, [WS_PUBLISH, CHECK, GSB, "Telling per lijst en kandidaat", quick_count])
+    expect_timeline_steps(page, [WS_PUBLISH, CHECK, GSB, "Telling per lijst en kandidaat", quick_count, VOTING_DAY])
     page.goto("/ab2023/gsb/654-borsele/csb/17-scheldestromen/resultaten")
     expect(timeline(page).get_by_text(cso_description)).to_be_visible()
-    expect_timeline_steps(page, [WS_PUBLISH, CHECK, GSB, quick_count])
+    expect_timeline_steps(page, [WS_PUBLISH, CHECK, GSB, quick_count, VOTING_DAY])
 
     page.goto("/ab2023/gsb")
     page.get_by_role("link", name="Goes").click()

@@ -20,7 +20,7 @@ def at(day: int, hour: int = 12) -> datetime.datetime:
 def tree():
     """A TK with two kieskringen, each with one gemeente, and a stembureau in the first."""
     election = ElectionFactory(
-        election_config=ElectionConfigFactory(category=ElectionCategory.TK.value), date=datetime.date(2025, 10, 29)
+        election_config=ElectionConfigFactory(category=ElectionCategory.TK.value, date=at(29, 8))
     )
     csb = RegionFactory(election=election, region_category=RegionCategory.STAAT)
     kieskringen = [
@@ -56,7 +56,8 @@ def test_a_stembureau_page_has_the_dates_of_its_gemeente_kieskring_and_csb(tree)
     eml(csb, FileType.EML_520, at(31, 18))
 
     assert region_eml_dates(tree["stembureau"]) == {
-        "sb_vote_count": datetime.date(2025, 10, 29),
+        "voting_day": at(29, 8),
+        "sb_vote_count": at(29, 8),
         "municipality_vote_count": at(30),
         "electoral_district_vote_count": at(31, 15),
         "csb_result_publish": at(31, 18),
@@ -69,12 +70,20 @@ def test_a_step_over_several_regions_is_done_once_the_last_one_is_in(tree):
     eml(first, FileType.EML_510B, at(30))
 
     assert region_eml_dates(tree["csb"])["municipality_vote_count"] is None
-    assert region_eml_dates(tree["csb"])["sb_vote_count"] == datetime.date(2025, 10, 29)
+    assert region_eml_dates(tree["csb"])["voting_day"] == at(29, 8)
+    assert region_eml_dates(tree["csb"])["sb_vote_count"] == at(29, 8)
 
     eml(second, FileType.EML_510B, at(31))
 
     assert region_eml_dates(tree["csb"])["municipality_vote_count"] == at(31)
     assert region_eml_dates(tree["kieskringen"][0])["municipality_vote_count"] == at(30)
+
+
+@pytest.mark.django_db
+def test_the_general_timeline_knows_nothing_before_any_eml(tree):
+    dates = election_config_eml_dates(tree["csb"].election.election_config)
+
+    assert set(dates.values()) == {None}
 
 
 @pytest.mark.django_db
@@ -86,6 +95,8 @@ def test_the_general_timeline_covers_the_whole_election(tree):
 
     dates = election_config_eml_dates(tree["csb"].election.election_config)
 
+    assert dates["voting_day"] == at(29, 8)
+    assert dates["sb_vote_count"] == at(29, 8)
     assert dates["municipality_vote_count"] == at(30)
     assert dates["electoral_district_vote_count"] == at(31)
     assert dates["csb_result_publish"] is None

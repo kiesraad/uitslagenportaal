@@ -135,7 +135,8 @@ docker compose run --rm backend-scripts python manage.py validate_election_confi
 ```
 
 This checks required fields, the `category` enum, ISO 8601 datetimes and the timeline dates,
-and reports every problem it finds rather than stopping at the first one.
+and reports every problem it finds rather than stopping at the first one. A `voting_day` timeline
+date is optional: without one, the importer adds it at `election.date`.
 
 ### Importing proces-verbalen
 

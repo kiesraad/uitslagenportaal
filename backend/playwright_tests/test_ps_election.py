@@ -11,14 +11,14 @@ from playwright_tests.election_states import (
     add_ps_candidate_lists,
     ps_definition,
 )
-from playwright_tests.timeline import CHECK, GSB, SB, expect_timeline_steps
+from playwright_tests.timeline import CHECK, GSB, SB, VOTING_DAY, expect_timeline_steps
 
 pytestmark = pytest.mark.playwright
 
 _seeded = pytest.mark.usefixtures("seeded_database")
 
 # Drenthe is a single kieskring, which its CSB counts: there is no HSB step.
-PS_STEPS = ["Provincie Drenthe publiceert de uitslag", CHECK, GSB, SB]
+PS_STEPS = ["Provincie Drenthe publiceert de uitslag", CHECK, GSB, SB, VOTING_DAY]
 
 
 @_seeded

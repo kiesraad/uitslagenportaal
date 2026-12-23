@@ -122,6 +122,7 @@ class Election(BaseModel):
 
 
 class TimelineEvent(models.TextChoices):
+    VOTING_DAY = "voting_day", "Voting day"
     SB_VOTE_COUNT = "sb_vote_count", "SB Vote count"
     CANDIDATE_VOTE_COUNT = "candidate_vote_count", "Candidate Vote count"
     MUNICIPALITY_VOTE_COUNT = "municipality_vote_count", "Municipality Vote count"
@@ -131,7 +132,12 @@ class TimelineEvent(models.TextChoices):
 
     @classmethod
     def required(cls) -> set[str]:
-        return {cls.SB_VOTE_COUNT, cls.MUNICIPALITY_VOTE_COUNT, cls.CSB_CHECK, cls.CSB_RESULT_PUBLISH}
+        return {
+            cls.SB_VOTE_COUNT,
+            cls.MUNICIPALITY_VOTE_COUNT,
+            cls.CSB_CHECK,
+            cls.CSB_RESULT_PUBLISH,
+        }
 
 
 class TimelineDateQualifier(models.TextChoices):

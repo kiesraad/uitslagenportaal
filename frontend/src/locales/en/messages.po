@@ -181,6 +181,10 @@ msgstr "Correction to the certified election results of the district electoral c
 msgid "Corrigendum proces-verbaal stembureau"
 msgstr "Correction to the certified election results of the polling station"
 
+#: src/components/Timeline/TimelineEntry.tsx
+msgid "Dag van stemming"
+msgstr "Polling day"
+
 #: src/components/Timeline/ElectionTimelineSection.tsx
 msgid "Databank verkiezinguitslag"
 msgstr "Election results database"
@@ -911,6 +915,10 @@ msgstr "polling station {stationNumber}"
 #: src/utils/region.ts
 msgid "Stembureaus"
 msgstr "Polling stations"
+
+#: src/components/Timeline/TimelineEntry.tsx
+msgid "Stembureaus zijn open de gehele dag zodat elke stemgerechtigde de mogelijkheid heeft tot het uitbrengen van diens stem."
+msgstr "Polling stations are open all day so that every eligible voter has the opportunity to cast their vote."
 
 #: src/components/Footer.tsx
 msgid "Stemmen"
