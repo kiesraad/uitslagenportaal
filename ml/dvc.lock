@@ -86,8 +86,8 @@ stages:
       size: 4005031
     - path: scripts/extract_crops.py
       hash: md5
-      md5: e40298c34acc5897c1d041005f5a6204
-      size: 33948
+      md5: 90f1fa7be6bbcecb47ae867400cc2453
+      size: 34279
     - path: scripts/ocr_models.py
       hash: md5
       md5: be8398a71b27a57d238fd2ad7bb05419
@@ -98,21 +98,21 @@ stages:
     outs:
     - path: data/crops
       hash: md5
-      md5: 32199b28de9c872a668d6e0fd608608e.dir
-      size: 2561637944
-      nfiles: 305081
+      md5: 1cab61926e155bda9625f0245ac6e68a.dir
+      size: 2753514205
+      nfiles: 305074
   split:
     cmd: python -m scripts.split data/crops data/split
     deps:
     - path: data/crops
       hash: md5
-      md5: 32199b28de9c872a668d6e0fd608608e.dir
-      size: 2561637944
-      nfiles: 305081
+      md5: 1cab61926e155bda9625f0245ac6e68a.dir
+      size: 2753514205
+      nfiles: 305074
     - path: scripts/split.py
       hash: md5
-      md5: 191c18afb9c2c461e0ed23139028d322
-      size: 6405
+      md5: 94c33b5a66740bad2f37330086e383e5
+      size: 6802
     params:
       params.yaml:
         split.blank: 0.05
@@ -123,8 +123,8 @@ stages:
     outs:
     - path: data/split
       hash: md5
-      md5: 24391ecb73720bd1d847462e5a2f9dad.dir
-      size: 57797243
+      md5: b7ef58875b7ddd8211d734e26082e00c.dir
+      size: 57610491
       nfiles: 3
   orientations:
     cmd: python -m scripts.determine_orientations data/testdata data/tocs.json 
@@ -616,13 +616,17 @@ stages:
       size: 11950
     - path: data/split
       hash: md5
-      md5: 24391ecb73720bd1d847462e5a2f9dad.dir
-      size: 57797243
+      md5: b7ef58875b7ddd8211d734e26082e00c.dir
+      size: 57610491
       nfiles: 3
     - path: scripts/augment.py
       hash: md5
       md5: 8c8aa42b7507d43705fc74b9ab205bdb
       size: 6961
+    - path: scripts/augment_borders.py
+      hash: md5
+      md5: 1a2f6d863586ae9e26e3024ecd02ef72
+      size: 6850
     - path: scripts/ocr_models.py
       hash: md5
       md5: be8398a71b27a57d238fd2ad7bb05419
@@ -633,8 +637,8 @@ stages:
       size: 3895
     - path: scripts/train_crnn.py
       hash: md5
-      md5: 2c51ee271d0b62bd98be4e010981da65
-      size: 17098
+      md5: d58cc1e2c494e7318c570512e654300d
+      size: 17748
     params:
       params.yaml:
         evaluate.macro-min-crops: 200
@@ -648,13 +652,15 @@ stages:
           gradient-clip: 5.0
           ema-decay: 0.999
           long-weight: 2.0
+          border-chance: 0
+          stretch-chance: 0
           random-seed: 0
         train_crnn.variants.crnn-attention:
           height-pooling: attention
     outs:
     - path: data/models/crnn-attention
       hash: md5
-      md5: 4d8669cf08c341e1df4e62b1e8368b22.dir
+      md5: 6df2ee27a8d1a3fe8f36e9f7900548d1.dir
       size: 16176248
       nfiles: 4
   train_crnn_flatten:
@@ -732,13 +738,13 @@ stages:
       size: 11950
     - path: data/models/crnn-attention
       hash: md5
-      md5: 4d8669cf08c341e1df4e62b1e8368b22.dir
+      md5: 6df2ee27a8d1a3fe8f36e9f7900548d1.dir
       size: 16176248
       nfiles: 4
     - path: data/split/validate.csv
       hash: md5
-      md5: 9e9f64ffeb40a209b774ea20e7088686
-      size: 7598121
+      md5: 08a7a4747a61e80edfa1236f2e8f68e3
+      size: 7598554
     - path: scripts/attention_maps.py
       hash: md5
       md5: f038cf93587baa21be213523917382d4
@@ -756,8 +762,8 @@ stages:
     outs:
     - path: data/evaluation/crnn-attention/attention
       hash: md5
-      md5: 02702551c31c419c6525e61f1ca1b654.dir
-      size: 996221
+      md5: 460154da4b565e2080c6b48f9a16f161.dir
+      size: 913778
       nfiles: 2
   evaluate_trained@crnn-attention:
     cmd: python -m scripts.evaluate data/split/test.csv data/crops 
@@ -777,13 +783,13 @@ stages:
       size: 2927
     - path: data/models/crnn-attention
       hash: md5
-      md5: 4d8669cf08c341e1df4e62b1e8368b22.dir
+      md5: 6df2ee27a8d1a3fe8f36e9f7900548d1.dir
       size: 16176248
       nfiles: 4
     - path: data/split/test.csv
       hash: md5
-      md5: adf96c392e4417e5642b6de3fa6a5739
-      size: 10365849
+      md5: 07b98d2db777ae139835d5fb6fc04100
+      size: 10365884
     - path: scripts/evaluate.py
       hash: md5
       md5: fc00895c2f23590a6aa1ca5b7a1cffc4
@@ -803,24 +809,24 @@ stages:
     outs:
     - path: data/evaluation/crnn-attention/calibration.csv
       hash: md5
-      md5: 205b87227f1cc1c11d25a5bef2d508b3
-      size: 1075
+      md5: 151de2fd00d4b90945fd724685cf7c9a
+      size: 1178
     - path: data/evaluation/crnn-attention/confusion.csv
       hash: md5
-      md5: 0dcc0971b9da28963f89f95e587efce5
-      size: 1887
+      md5: 43ff598db292e081c8e175dd1b07eae1
+      size: 1888
     - path: data/evaluation/crnn-attention/metrics.json
       hash: md5
-      md5: 646eae58e9ad74e30e12e2ae848f20f7
-      size: 2118
+      md5: 46d5caa1de7311cfa30bd059e19459aa
+      size: 2111
     - path: data/evaluation/crnn-attention/misreads.csv
       hash: md5
-      md5: 39e1e9d6007c449720a9e40c97618bb4
-      size: 1650
+      md5: d460496856d1007d0221cd519906dac2
+      size: 2067
     - path: data/evaluation/crnn-attention/per_group.csv
       hash: md5
-      md5: 6d3ecee372a2127f83492e4e9ccf570b
-      size: 923
+      md5: 4c57ab44b313a759713c6e13e1fa8bcc
+      size: 916
   evaluate_trained_retired@crnn-flatten:
     cmd: python -m scripts.evaluate data/split/test.csv data/crops 
       data/evaluation/crnn-flatten --reader crnn-flatten
@@ -906,13 +912,13 @@ stages:
       size: 2927
     - path: data/models/crnn-attention
       hash: md5
-      md5: 4d8669cf08c341e1df4e62b1e8368b22.dir
+      md5: 6df2ee27a8d1a3fe8f36e9f7900548d1.dir
       size: 16176248
       nfiles: 4
     - path: data/split/test.csv
       hash: md5
-      md5: adf96c392e4417e5642b6de3fa6a5739
-      size: 10365849
+      md5: 07b98d2db777ae139835d5fb6fc04100
+      size: 10365884
     - path: scripts/evaluate.py
       hash: md5
       md5: fc00895c2f23590a6aa1ca5b7a1cffc4
@@ -933,24 +939,24 @@ stages:
     outs:
     - path: data/evaluation/crnn-attention-full/calibration.csv
       hash: md5
-      md5: c5289612b0df102156991bdd464b4352
-      size: 1739
+      md5: 56a882793716a576e418d6e6360eb4b2
+      size: 1826
     - path: data/evaluation/crnn-attention-full/confusion.csv
       hash: md5
-      md5: 35cc2bbb3483d24bf8561be2ff71920c
-      size: 1922
+      md5: 32a804aaeb10b01ecce0893cd3f897e1
+      size: 1921
     - path: data/evaluation/crnn-attention-full/metrics.json
       hash: md5
-      md5: 55ebebfbeba0697cf2beddb5b8163eea
-      size: 2326
+      md5: 7b33ce45bda78a543a2abbee03c20cd8
+      size: 2339
     - path: data/evaluation/crnn-attention-full/misreads.csv
       hash: md5
-      md5: efdb719c5976894d00e0f2ef8614efda
-      size: 19372
+      md5: 688cbee45aaa6de940b20128e094d924
+      size: 17832
     - path: data/evaluation/crnn-attention-full/per_group.csv
       hash: md5
-      md5: c32c12a5a2b37d41f4aa274b281424c4
-      size: 1131
+      md5: 3ffc8bd4857bc5a9b2054df7508b0560
+      size: 1144
   evaluate_trained_retired@crnn-flatten-full:
     cmd: python -m scripts.evaluate data/split/test.csv data/crops 
       data/evaluation/crnn-flatten-full --reader crnn-flatten-full
