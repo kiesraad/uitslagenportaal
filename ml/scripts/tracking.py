@@ -1,5 +1,6 @@
 """MLflow, dvc.lock and checkpoint helpers shared by the training and evaluation scripts."""
 
+import hashlib
 import json
 import logging
 import os
@@ -11,6 +12,9 @@ import yaml
 from mlflow.exceptions import MlflowException
 
 logger = logging.getLogger(__name__)
+
+STOP_FILE = "STOP"
+"""A file in a run's checkpoint directory that ends training after the current epoch, saving the best epoch so far."""
 
 
 def set_experiment(name: str):
@@ -45,13 +49,25 @@ def split_md5() -> str | None:
     return stage_out_md5("split", "data/split")
 
 
-def discard_stale_checkpoints(directory: Path, config: dict):
-    """Delete the checkpoints in `directory` when they were saved under another config or split, so a run resumes
-    only its own interrupted training; then record the current ones there."""
+def discard_stale_checkpoints(directory: Path, config: dict, labels: Path | None = None):
+    """Delete the checkpoints in `directory` when they were saved under another config, split or, when given, labels
+    file, so a run resumes only its own interrupted training; then record the current ones there."""
     stamp = {"config": config, "split_md5": split_md5()}
+    if labels is not None:
+        stamp["labels_md5"] = hashlib.md5(labels.read_bytes()).hexdigest()
     record = directory / "run-config.json"
     if directory.is_dir() and (not record.exists() or json.loads(record.read_text()) != stamp):
-        logger.warning("%s: saved under another config or split, starting afresh", directory)
+        logger.warning("%s: saved under another config, split or labels, starting afresh", directory)
         shutil.rmtree(directory)
     directory.mkdir(parents=True, exist_ok=True)
     record.write_text(json.dumps(stamp))
+    # A stop file left behind must not end the new run at once.
+    (directory / STOP_FILE).unlink(missing_ok=True)
+
+
+def stop_requested(directory: Path) -> bool:
+    """Whether the stop file was put in `directory`, to end training before the next epoch."""
+    if (directory / STOP_FILE).exists():
+        logger.info("%s found, stopping", directory / STOP_FILE)
+        return True
+    return False

@@ -108,6 +108,14 @@ in `params.yaml`, chosen by a hash of the path so a rerun saves the same ones. I
 `split.blank`. The unsaved rows stay in the CSV, as `split` needs them. `x`, `y`, `width` and `height` are the area on
 the deskewed page, without the padding a crop adds.
 
+`pages.csv` lists each vote page detection ran on, so a field detector can be trained on whole pages:
+- `areas`: the crops it has in `crops.csv`.
+- `past_list`: rows found past the list's last candidate, which have no crop.
+- `missed`: fields without an area: rows in tables left out as short, or counts not found.
+- `rotation`: the degrees the upright page was turned by to deskew it (0 on count pages, which are not deskewed).
+- `estimated`: tables whose right border was estimated rather than found.
+- `left_out`: why the page has no crops, if so.
+
 Pages where the fields cannot be placed reliably are skipped, and a PV where many counts that are not 0 come out blank is
 left out: it was matched to the wrong stembureau, or holds pages of another model. A table found only as its header
 row is left out too. The detectors don't use the 510b, as they also run where there is none; `extract_crops` then
@@ -167,6 +175,55 @@ uv run ml/scripts/browse_crops.py --view n10-2-check --model N10-2 --content vot
 uv run ml/scripts/browse_crops.py --view n10-2-check
 uv run ml/scripts/browse_crops.py --view test-check --split test --written --take 500
 ```
+
+## field-labels
+
+The `field_labels` stage prepares the training data for the field detector: it writes the pages to `field-labels/`,
+with `labels.json` listing each page and its areas. The rules below are in `scripts/field_labels.py`, with their
+thresholds as constants.
+- **Pages:** every vote page with an area for every field the 510b has on it (`missed` 0 and not left out in
+  `pages.csv`), deskewed as `extract_crops` placed its areas and scaled to `field_labels.long-side`. A page in
+  `area-labels.json`, drawn or corrected by hand, replaces what the detectors placed on it.
+- **Areas:** the rule-based detectors' areas, made to fit the printed form:
+  - A count area reaches 12% of the page width left of its label box, as `CountFieldDetector` places it, since many
+    templates have no digit boxes to go by. Where the digit grid is found, it is snapped to the grid and the label
+    cell; the rows of a block are put on one straight line, and on a few templates on the ruled lines.
+  - On a list page, the rows past the list's last candidate are labelled where their candidate number is printed, at
+    the table's pitch and snapped to its row lines, up to the 25th row. A whole table the detectors missed is placed
+    from the same gemeente and model's other pages. Tables are cut to a common width at a clear border.
+  - Rows that cannot be labelled are `ignored`: training paints them over, so they are not learnt as background. A
+    count page has none; the gaps between its areas are background.
+- **List totals:** a list page's "Totaal lijst" box is labelled `L<list>-total`, class `count` (a `list` box would be
+  taken for the next candidate). It is the box after the page-wide band, or else after a filled black or grey bar,
+  below the tables. Its width must agree with the other pages of its gemeente and model; an unclear box is ignored, and
+  a page without a total has the strip where it would be ignored. `total-labels.json` adds the field detector's
+  predicted box where the rules find none: `copy_predictions.py --totals-only` writes it for the pages tagged
+  `copy-total`.
+- **Splits:** each gemeente's split in `split`, so the field detector is held out on the same gemeenten as the CRNN.
+  The pages `check_areas` checks are marked `checked`, and training leaves them out.
+
+An area can be placed wrongly where the count is right, such as a table started a row high. `field_labels` therefore
+checks each page the detectors placed (`label_checks.py`) and marks it `doubtful`, with the reason: on a list page an
+area off its column, height or the table's pitch, a candidate below a later one, or an overlap; on a count page an
+area off the label boxes of its rows, of another size, or overlapping the next. Training leaves the doubtful pages
+out; some are right, which costs a page rather than adding a wrong label.
+
+Browse the pages in FiftyOne to find wrong areas and tag them, as with the crops; `--view doubtful --doubtful` shows the
+doubtful pages:
+
+```bash
+uv run ml/scripts/browse_field_labels.py                         # http://localhost:5151
+uv run ml/scripts/browse_field_labels.py --view borders --estimated --take 200
+uv run ml/scripts/browse_field_labels.py --view doubtful --doubtful
+uv run ml/scripts/browse_field_labels.py --view hand --hand            # the pages of area-labels.json
+uv run ml/scripts/browse_field_labels.py --export-tags tagged-pages.json
+```
+
+`--export-tags` writes the tagged pages as `area-labels.json` takes them: the areas in the pixels of the page
+`extract_crops` rendered, turned by its `rotation`, with each field named. Correct the areas there and add the pages to
+`area-labels.json`. A page drawn from scratch gives its model and content, and leaves out `rotation` when drawn
+upright. Its `past_list` rows are labelled where the detectors find them and ignored otherwise;
+`"label_past_list": false` ignores them all, for rows printed without a number.
 
 ## split
 

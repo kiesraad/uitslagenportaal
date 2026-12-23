@@ -5,12 +5,12 @@ stages:
     deps:
     - path: ../backend/pv_ocr/utils/pv_classifier.py
       hash: md5
-      md5: b1b96c04ddba683268a968dd7a434f7d
-      size: 39177
+      md5: 643dda69576bae4eeccf372297e1da2a
+      size: 40627
     - path: ../backend/pv_ocr/utils/pv_toc.py
       hash: md5
-      md5: 80f86979362e9f8b2843ad94ec210845
-      size: 22567
+      md5: f0c884f343e1850fc321f267f536d1ef
+      size: 22815
     - path: data/testdata
       hash: md5
       md5: 23a80ab03482280600fa5664a17da167.dir
@@ -39,16 +39,16 @@ stages:
       size: 1742
     - path: ../backend/pv_ocr/utils/pv_classifier.py
       hash: md5
-      md5: b1b96c04ddba683268a968dd7a434f7d
-      size: 39177
+      md5: 643dda69576bae4eeccf372297e1da2a
+      size: 40627
     - path: ../backend/pv_ocr/utils/pv_toc.py
       hash: md5
-      md5: 80f86979362e9f8b2843ad94ec210845
-      size: 22567
+      md5: f0c884f343e1850fc321f267f536d1ef
+      size: 22815
     - path: ../backend/pv_ocr/utils/vote_tables.py
       hash: md5
-      md5: 12f1aea300f0156fa4b9e47a01dc2783
-      size: 61061
+      md5: 33acd4467e88332f05f746d1ef018eab
+      size: 61206
     - path: data/exclusions.json
       hash: md5
       md5: 64b16a0b7bb0ec0311f2e4385930de5a
@@ -68,8 +68,8 @@ stages:
       size: 4005031
     - path: scripts/extract_crops.py
       hash: md5
-      md5: 17ae7e7ee98616a3dc6683ee8953bc7d
-      size: 24003
+      md5: 83ca93db0c24edcacc31c04cd2cd2b39
+      size: 26649
     - path: scripts/ocr_models.py
       hash: md5
       md5: be8398a71b27a57d238fd2ad7bb05419
@@ -80,17 +80,17 @@ stages:
     outs:
     - path: data/crops
       hash: md5
-      md5: 401493a43b8260dfac26732300c43cd6.dir
-      size: 2496791317
-      nfiles: 286251
+      md5: bf6eea875519266b6184258c6cb7fa31.dir
+      size: 2499950857
+      nfiles: 286252
   split:
     cmd: python -m scripts.split data/crops data/split
     deps:
     - path: data/crops
       hash: md5
-      md5: 401493a43b8260dfac26732300c43cd6.dir
-      size: 2496791317
-      nfiles: 286251
+      md5: bf6eea875519266b6184258c6cb7fa31.dir
+      size: 2499950857
+      nfiles: 286252
     - path: scripts/split.py
       hash: md5
       md5: 191c18afb9c2c461e0ed23139028d322
@@ -1021,3 +1021,116 @@ stages:
       hash: md5
       md5: 49c996c325541b0c81663f43d1eaa371
       size: 1331
+  field_labels:
+    cmd: python -m scripts.field_labels data/testdata data/orientations.json 
+      data/crops data/split data/field-labels --hand-labels 
+      data/area-labels.json --checks data/area-checks.json --total-labels 
+      data/total-labels.json
+    deps:
+    - path: ../backend/pv_ocr/utils/vote_tables.py
+      hash: md5
+      md5: 33acd4467e88332f05f746d1ef018eab
+      size: 61206
+    - path: data/area-checks.json
+      hash: md5
+      md5: 5733e366ef10e55918b7e337b0795c3a
+      size: 93334
+    - path: data/area-labels.json
+      hash: md5
+      md5: aa5f9ef23e54fb34e806c9a882f231a6
+      size: 2024652
+    - path: data/crops
+      hash: md5
+      md5: bf6eea875519266b6184258c6cb7fa31.dir
+      size: 2499950857
+      nfiles: 286252
+    - path: data/orientations.json
+      hash: md5
+      md5: faa75cba96c856a22527979a9720ce43
+      size: 581912
+    - path: data/split
+      hash: md5
+      md5: 091533c913d58d1ef99e575ad3a09c6c.dir
+      size: 53062255
+      nfiles: 3
+    - path: data/testdata
+      hash: md5
+      md5: 23a80ab03482280600fa5664a17da167.dir
+      size: 9105289502
+      nfiles: 3938
+    - path: data/total-labels.json
+      hash: md5
+      md5: 3aee82933fda20dd034f1c18a3097235
+      size: 17072
+    - path: scripts/extract_crops.py
+      hash: md5
+      md5: 83ca93db0c24edcacc31c04cd2cd2b39
+      size: 26649
+    - path: scripts/field_labels.py
+      hash: md5
+      md5: 7b3dd8f770871ee04dd1ff47a02e4272
+      size: 53847
+    - path: scripts/label_checks.py
+      hash: md5
+      md5: b2d0e628ea208a0ff3ecd37b0525ce04
+      size: 5918
+    - path: scripts/label_corrections.py
+      hash: md5
+      md5: 4536d9ba1de4701855fabd85c8fb9461
+      size: 90923
+    params:
+      params.yaml:
+        field_labels:
+          long-side: 1333
+    outs:
+    - path: data/field-labels
+      hash: md5
+      md5: a6df3d2325137a29a2d6f7a69f7cf1c0.dir
+      size: 4412777549
+      nfiles: 28642
+  train_field_detector:
+    cmd: python -m scripts.train_field_detector data/field-labels 
+      data/models/field-detector
+    deps:
+    - path: ../backend/pv_ocr/utils/field_detector.py
+      hash: md5
+      md5: 05ae0b8751ece0b938475abe4727361c
+      size: 4048
+    - path: data/field-labels
+      hash: md5
+      md5: a6df3d2325137a29a2d6f7a69f7cf1c0.dir
+      size: 4412777549
+      nfiles: 28642
+    - path: scripts/augment.py
+      hash: md5
+      md5: 8c8aa42b7507d43705fc74b9ab205bdb
+      size: 6961
+    - path: scripts/tracking.py
+      hash: md5
+      md5: e2a9d2a61017549c2c23f1ce33573202
+      size: 3143
+    - path: scripts/train_field_detector.py
+      hash: md5
+      md5: 9fa0862196ecc044e8583ef0ba2feaca
+      size: 17469
+    params:
+      params.yaml:
+        field_labels.long-side: 1333
+        train_field_detector:
+          epochs: 32
+          patience: 32
+          learning-rate: 0.0005
+          weight-decay: 0.05
+          warmup-ratio: 0.05
+          batch-size: 8
+          gradient-clip: 10.0
+          ema-decay: 0.999
+          hand-weight: 1.0
+          validate-pages: 1000
+          random-seed: 0
+    outs:
+    - path: data/models/field-detector
+      hash: md5
+      md5: b6ccb61760f3092501d922f0c92cd567.dir
+      size: 113164265
+      nfiles: 3
