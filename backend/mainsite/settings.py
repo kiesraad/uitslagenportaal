@@ -1,4 +1,5 @@
 import importlib.util
+import logging
 import os
 import ssl
 from pathlib import Path
@@ -6,6 +7,7 @@ from urllib.parse import quote
 
 import sentry_sdk
 from dotenv import load_dotenv
+from sentry_sdk.integrations.logging import LoggingIntegration
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
@@ -359,6 +361,8 @@ if BUGSINK_DSN:
         max_request_body_size="always",
         # Importer frames hold whole EML files; Bugsink refuses events over its size limit
         max_value_length=1024,
+        # Report logged errors as events; level=None because Bugsink does not support log items
+        integrations=[LoggingIntegration(level=None, event_level=logging.ERROR)],
         # Don't send event types which are not supported by Bugsink:
         traces_sample_rate=0,
         send_client_reports=False,
