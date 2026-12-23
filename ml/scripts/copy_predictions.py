@@ -306,6 +306,9 @@ def main():
         elif args.totals_only:
             skipped.append((name, "no total predicted"))
             continue
+        else:
+            # The page's areas are now the predictions, which have no total.
+            totals.pop(page_key(page), None)
         if not args.totals_only:
             if found:
                 entries[found[0]] = entry

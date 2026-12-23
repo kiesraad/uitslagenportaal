@@ -22,6 +22,9 @@ SPLITS = ("train", "validate", "test")
 MIN_IOU = 0.8
 """As `check_areas.MIN_IOU`, which this script cannot import, running outside the ml service. FiftyOne matches on IoU
 only, so it is looser on the left and right edges than the edge match of `train_field_detector`."""
+TOTAL_SUFFIX = "-total"
+"""As `field_labels.TOTAL_SUFFIX`. A list's total is not drawn by hand: `field_labels` finds it, or takes it from
+`total-labels.json`."""
 
 
 def detections(
@@ -161,7 +164,8 @@ def saved_view(dataset: fo.Dataset, args) -> fo.DatasetView:
 def export_tags(pages: fo.Dataset | fo.DatasetView, output: Path, hand_labels: Path):
     """Write the tagged pages as `area-labels.json` takes them, with their tags: the areas as they are now, in the
     pixels of the page rendered for `extract_crops` and turned by `rotation`, to correct and add there. A page drawn
-    by hand has the rotation of its entry in `hand_labels`, as `field_labels` renders it; the others the detectors'."""
+    by hand has the rotation of its entry in `hand_labels`, as `field_labels` renders it; the others the detectors'.
+    A list's total is left out, as `area-labels.json` takes no total."""
     tagged = pages.match_tags(pages.distinct("tags"))
     hand = json.loads(hand_labels.read_text()) if len(tagged.match(F("source") == "hand")) else []
     hand_rotations = {(drawn["pdf"], int(drawn["page"])): float(drawn.get("rotation", 0.0)) for drawn in hand}
@@ -180,6 +184,7 @@ def export_tags(pages: fo.Dataset | fo.DatasetView, output: Path, hand_labels: P
                 "areas": {
                     detection.field: [round(value * to_page[i % 2]) for i, value in enumerate(detection.bounding_box)]
                     for detection in sample.ground_truth.detections
+                    if not detection.field.endswith(TOTAL_SUFFIX)
                 },
             }
         )
