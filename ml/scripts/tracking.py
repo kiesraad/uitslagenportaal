@@ -1,4 +1,5 @@
-"""MLflow, dvc.lock and checkpoint helpers shared by the training and evaluation scripts."""
+"""Helpers shared by the training and evaluation scripts: MLflow experiments, tags and metrics, the md5s in dvc.lock,
+and saving, discarding and stopping on checkpoints."""
 
 import hashlib
 import json
@@ -8,6 +9,7 @@ import shutil
 from pathlib import Path
 
 import mlflow
+import torch
 import yaml
 from mlflow.exceptions import MlflowException
 
@@ -30,6 +32,21 @@ def set_experiment(name: str):
 def set_tags(tags: dict[str, str | None]):
     """Set the tags of the active run, leaving out those without a value."""
     mlflow.set_tags({name: value for name, value in tags.items() if value is not None})
+
+
+def log_metrics(metrics: dict[str, float], step: int):
+    """Log to the active run; MLflow is reached through a port-forward that can drop, which must not stop training."""
+    try:
+        mlflow.log_metrics(metrics, step=step)
+    except MlflowException as error:
+        logger.warning("MLflow unreachable, metrics of step %d lost: %s", step, error)
+
+
+def save_checkpoint(path: Path, **state):
+    """Save the training state, written aside and moved, so an interruption leaves the previous checkpoint whole."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(state, path.with_suffix(".tmp"))
+    path.with_suffix(".tmp").replace(path)
 
 
 def stage_out_md5(stage: str, path: str) -> str | None:

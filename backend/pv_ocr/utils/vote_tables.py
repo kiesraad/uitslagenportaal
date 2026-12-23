@@ -778,23 +778,8 @@ class CountFieldDetector:
         """The area of each of the fields found, in the order of `fields`; a field read out of order is left out.
         With `originals`, a printed original count before each field is left out of its area."""
         h, w = gray.shape
-        part = self.invert_black_boxes(gray[:, : int(0.7 * w)].copy())
-        candidates = [
-            (field, line)
-            for mode in self.PAGE_SEGMENTATION_MODES
-            for field, line in self.read_lines(part, mode)
-            if field in fields
-        ]
-        # Both modes mostly read the same line; a stray word merged in only moves its start left.
-        candidates.sort(key=lambda c: (fields.index(c[0]), c[1].top))
-        unique = []
-        for field, line in candidates:
-            if unique and unique[-1][0] == field and line.top - unique[-1][1].top < 0.01 * h:
-                if line.description_left > unique[-1][1].description_left:
-                    unique[-1] = (field, line)
-            else:
-                unique.append((field, line))
-        found = in_order(unique, fields)
+        candidates = [(field, line) for field, line in self.description_lines(gray) if field in fields]
+        found = in_order(sorted(candidates, key=lambda c: (fields.index(c[0]), c[1].top)), fields)
         if not found:
             return []
         # The descriptions start in one column, or in two where E–H are printed further right. Handwriting read into the
@@ -829,6 +814,24 @@ class CountFieldDetector:
             if right - left > 0.02 * w:
                 areas.append((field, (left, top, right - left, bottom - top)))
         return areas
+
+    def description_lines(self, gray: np.ndarray) -> list[tuple[str, Line]]:
+        """Each count description read on the page and its line, by field and top to bottom."""
+        h, w = gray.shape
+        part = self.invert_black_boxes(gray[:, : int(0.7 * w)].copy())
+        candidates = [
+            (field, line) for mode in self.PAGE_SEGMENTATION_MODES for field, line in self.read_lines(part, mode)
+        ]
+        # Both modes mostly read the same line; a stray word merged in only moves its start left.
+        candidates.sort(key=lambda c: (c[0], c[1].top))
+        unique = []
+        for field, line in candidates:
+            if unique and unique[-1][0] == field and line.top - unique[-1][1].top < 0.01 * h:
+                if line.description_left > unique[-1][1].description_left:
+                    unique[-1] = (field, line)
+            else:
+                unique.append((field, line))
+        return unique
 
     @staticmethod
     def ruled_row(gray: np.ndarray, x0: int, x1: int, row: tuple[int, int]) -> tuple[int, int]:

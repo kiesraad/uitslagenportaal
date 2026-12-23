@@ -28,7 +28,15 @@ from pv_ocr.readers.crnn import (
 )
 from scripts.augment import AUGMENT_CHANCE, augment
 from scripts.ocr_models import OCR_MODELS
-from scripts.tracking import discard_stale_checkpoints, set_experiment, set_tags, split_md5, stop_requested
+from scripts.tracking import (
+    discard_stale_checkpoints,
+    log_metrics,
+    save_checkpoint,
+    set_experiment,
+    set_tags,
+    split_md5,
+    stop_requested,
+)
 
 EXPERIMENT = "number-reader-training"
 CHECKPOINT_ROOT = Path("data/train-checkpoints")
@@ -168,14 +176,6 @@ def fit_temperature(logits: list[torch.Tensor], texts: list[str]) -> float:
     return log_temperature.exp().item()
 
 
-def log_metrics(metrics: dict[str, float], step: int):
-    """Log to the active run; MLflow is reached through a port-forward that can drop, which must not stop training."""
-    try:
-        mlflow.log_metrics(metrics, step=step)
-    except MlflowException as error:
-        logger.warning("MLflow unreachable, metrics of step %d lost: %s", step, error)
-
-
 def train_epoch(
     model: CRNN,
     ema: AveragedModel,
@@ -212,13 +212,6 @@ def train_epoch(
             }
             log_metrics(metrics, epoch * len(loader) + len(losses))
     return sum(losses) / len(losses)
-
-
-def save_checkpoint(path: Path, **state):
-    """Save the training state, written aside and moved, so an interruption leaves the previous checkpoint whole."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(state, path.with_suffix(".tmp"))
-    path.with_suffix(".tmp").replace(path)
 
 
 def train(config: dict, name: str, split: Path, crops: Path, output: Path, jobs: int):

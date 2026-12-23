@@ -11,15 +11,16 @@ docker compose exec ml dvc pull                                 # everything
 docker compose exec ml dvc pull data/testdata/GR2026/0228-ede   # part of a directory
 ```
 
-| Path                | Contents                                                                   | Made by                              |
-|---------------------|----------------------------------------------------------------------------|--------------------------------------|
-| `testdata/`         | PVs, mostly scanned, with the 510b EMLs                                    | hand, `dvc add`                      |
-| `tocs.json`         | The table of contents of each PV in `testdata/`, or `null`                 | `toc` stage                          |
-| `orientations.json` | The rotation of each vote page of the OCR models                           | `orientations`                       |
-| `crops/`            | A crop of each handwritten number, with its 510b value                     | `extract_crops`                      |
-| `split/`            | The crops for training, validation and testing                             | `split`                              |
-| `models/`           | The trained number readers                                                 | `train_hf`, `train_crnn_*`           |
-| `evaluation/`       | The scores of each number reader on the test split, and the attention maps | `evaluate_readers`, `attention_maps` |
+| Path                | Contents                                                                   | Made by                                            |
+|---------------------|----------------------------------------------------------------------------|----------------------------------------------------|
+| `testdata/`         | PVs, mostly scanned, with the 510b EMLs                                    | hand, `dvc add`                                    |
+| `tocs.json`         | The table of contents of each PV in `testdata/`, or `null`                 | `toc` stage                                        |
+| `orientations.json` | The rotation of each vote page of the OCR models                           | `orientations`                                     |
+| `field-labels/`     | The vote pages with their areas, for training the field detector           | `field_labels.py`, `dvc add`                       |
+| `crops/`            | A crop of each handwritten number, with its 510b value                     | `extract_crops`                                    |
+| `split/`            | The crops for training, validation and testing                             | `split`                                            |
+| `models/`           | The trained number readers and field detector                              | `train_hf`, `train_crnn_*`, `train_field_detector` |
+| `evaluation/`       | The scores of each number reader on the test split, and the attention maps | `evaluate_readers`, `attention_maps`               |
 
 ## testdata
 
@@ -79,11 +80,19 @@ The files are hardlinked to the DVC cache and read-only; run `dvc unprotect` on 
 ## crops
 
 The `extract_crops` stage crops each handwritten number on the vote pages of the OCR models, as `tocs.json` finds them:
-the counts A–J and the votes per candidate. `pv_ocr/utils/vote_tables.py` finds where they are written. Gemeenten fill
-in the templates differently, so a page is first turned upright and then tries each layout: digit boxes in a ruled
-table, then a gray or black column of candidate numbers. The counts are found by their printed description ("Blanco
-stemmen", "Totaal lijst 3"), read with Tesseract. Crops are named `<election>/<pv>/p<page>_<field>.png`, the field
-being `A`…`J`, `E.<list>` or `L<list>-<candidate>`.
+the counts A–J, the votes per candidate and each list's total. A page is first turned upright; the field detector
+(`models/field-detector`, see [field-labels](#field-labels)) then finds the areas on it, and
+`pv_ocr/utils/field_areas.py` names them from the page alone. The crops come from the upright page, not deskewed: nearly
+all scans lean by under a degree (median 0.15°), and the CRNN is trained on crops turned by up to 3°. A candidate is
+numbered by position: tables by column, rows top to bottom, 25 to a table. A count is named by its printed description
+("Blanco stemmen", "Totaal lijst 3"), read with Tesseract. The single count box on a list page is the list's total,
+cropped where the list ends. Crops are named `<election>/<pv>/p<page>_<field>.png`, the field being `A`…`J`, `E.<list>`,
+`L<list>-<candidate>` or `L<list>-total`, labelled with the 510b's `E.<list>`. The model runs on the GPU when there is
+one, else on the CPU.
+
+`--areas rules` places the areas with the rule-based detectors in `pv_ocr/utils/vote_tables.py` instead, to compare:
+each candidate page tries each layout (digit boxes in a ruled table, then a gray or black column of candidate numbers),
+deskews each list page on what it finds, and finds no list totals.
 
 Turning a page upright takes Tesseract's orientation check, over a third of the time of `extract_crops`, so the
 `orientations` stage stores the rotation of each page in `orientations.json`, and a change to the detectors reruns only
@@ -99,32 +108,36 @@ corrigendum, `changed` says whether the count differs from the `_origineel`. `te
 `""` for a blank crop, else the label, also where 0 is written as a dash, so a reader learns to tell nothing written
 from a written 0. With centrale stemopneming (N 10-2) the stembureau enters nothing in the tally software, so the 510b 
 holds the count of the gemeentelijk stembureau rather than what is written; split leaves N 10-2 out. A crop covers
-its row or field, and a third of its height below it, as many write on the bottom line; part of a neighbouring number
-can show at the top or bottom.
+its row or field, a tenth of its height above it and a third below it, as many write on the bottom line; part of a
+neighbouring number can show at the top or bottom. A candidate's crop also takes in a quarter of its height at the
+right, and a list total's a tenth.
 
 `crops.csv` lists every crop found, but only the ones with `saved` true are on disk, as many would go unused: the
 changed crops of a corrigendum, the written crops of the other models, and a share of their blank ones, `extract_crops.blank`
 in `params.yaml`, chosen by a hash of the path so a rerun saves the same ones. It must leave enough blank crops for
 `split.blank`. The unsaved rows stay in the CSV, as `split` needs them. `x`, `y`, `width` and `height` are the area on
-the deskewed page, without the padding a crop adds.
+the page turned by its `rotation` in `pages.csv`, without the padding a crop adds.
 
 `pages.csv` lists each vote page detection ran on, so a field detector can be trained on whole pages:
 - `areas`: the crops it has in `crops.csv`.
 - `past_list`: rows found past the list's last candidate, which have no crop.
 - `missed`: fields without an area: rows in tables left out as short, or counts not found.
-- `rotation`: the degrees the upright page was turned by to deskew it (0 on count pages, which are not deskewed).
+- `rotation`: the degrees the upright page was turned by to deskew it; only `--areas rules` deskews, on list pages, so
+  it is 0 elsewhere.
 - `estimated`: tables whose right border was estimated rather than found.
 - `left_out`: why the page has no crops, if so.
 
 Pages where the fields cannot be placed reliably are skipped, and a PV where many counts that are not 0 come out blank is
 left out: it was matched to the wrong stembureau, or holds pages of another model. A table found only as its header
-row is left out too. The detectors don't use the 510b, as they also run where there is none; `extract_crops` then
-checks what they found against it and against the PV's other pages: a candidate table with fewer rows than the list
-has candidates left is left out, as a missed row shifts the candidates below it, and so is a candidate page whose areas
-are over a quarter narrower, or lower or higher, than those on the PV's other candidate pages. All of these are
-logged, and so is a table whose right border was estimated rather than found. Crops
-stop at the "Bijlage voor een experiment met een nieuw stembiljet" (Noordoostpolder), whose layout differs. For a trial
-run on a few PVs, with each page drawn with its areas:
+row is left out too, and with the field detector a table that misses a row or is not level with the table beside it.
+The detectors don't use the 510b, as they also run where there is none; `extract_crops` then checks what they found
+against it and against the PV's other pages: a candidate table with fewer rows than the list has candidates left is
+left out, as a missed row shifts the candidates below it, and so is a candidate page whose areas are over a quarter
+narrower, or lower or higher, than those on the PV's other candidate pages. Every list page of a PV takes up as many
+tables as the most found on any list page of its model (an attached original counts on its own), so a table missed as
+a whole is left out as short, and the pages after it keep their numbers. All of these are logged, and so is a table
+whose right border was estimated rather than found. Crops stop at the "Bijlage voor een experiment met een nieuw
+stembiljet" (Noordoostpolder), whose layout differs. For a trial run on a few PVs, with each page drawn with its areas:
 
 ```bash
 docker compose exec ml python -m scripts.extract_crops data/testdata data/tocs.json data/orientations.json /tmp/crops \
@@ -178,12 +191,29 @@ uv run ml/scripts/browse_crops.py --view test-check --split test --written --tak
 
 ## field-labels
 
-The `field_labels` stage prepares the training data for the field detector: it writes the pages to `field-labels/`,
-with `labels.json` listing each page and its areas. The rules below are in `scripts/field_labels.py`, with their
-thresholds as constants.
+`scripts/field_labels.py` prepares the training data for the field detector: it writes the pages to `field-labels/`,
+with `labels.json` listing each page and its areas. It is a fixed set, tracked with `dvc add` rather than made by a
+stage: `extract_crops` places its areas with the detector trained on it, so a stage would train the detector on its own
+output, and DVC does not allow the cycle. The rules below are in `scripts/field_labels.py`, with their thresholds as
+constants.
+
+Its pages, and the hand entries of `area-labels.json`, are on the page as the rule-based detectors deskewed it. So
+curating needs the rules' crops in `crops-rules/`, which no stage writes: `field_labels.py`, `browse_field_labels.py`
+and `copy_predictions.py` read them, as `crops/` holds the field detector's, on the upright page. They need only its
+`crops.csv` and `pages.csv`, copied from the last rules-mode `crops/` or written with `--areas rules` as below. Run the
+script on them, then `dvc add data/field-labels` again and commit the `.dvc` file:
+
+```bash
+docker compose exec ml python -m scripts.extract_crops data/testdata data/tocs.json data/orientations.json \
+    data/crops-rules --exclusions data/exclusions.json --areas rules
+docker compose exec ml python -m scripts.field_labels data/testdata data/orientations.json data/crops-rules data/split \
+    data/field-labels --hand-labels data/area-labels.json --checks data/area-checks.json \
+    --total-labels data/total-labels.json
+docker compose exec ml dvc add data/field-labels
+```
 - **Pages:** every vote page with an area for every field the 510b has on it (`missed` 0 and not left out in
-  `pages.csv`), deskewed as `extract_crops` placed its areas and scaled to `field_labels.long-side`. A page in
-  `area-labels.json`, drawn or corrected by hand, replaces what the detectors placed on it.
+  `pages.csv`), turned by its `rotation` as `extract_crops` placed its areas, and scaled to `field_labels.long-side`. A
+  page in `area-labels.json`, drawn or corrected by hand, replaces what the detectors placed on it.
 - **Areas:** the rule-based detectors' areas, made to fit the printed form:
   - A count area reaches 12% of the page width left of its label box, as `CountFieldDetector` places it, since many
     templates have no digit boxes to go by. Where the digit grid is found, it is snapped to the grid and the label
@@ -240,8 +270,8 @@ kept. Where the counts are equal, or there is a single 510b, the first 510b may 
 gemeentelijk stembureau made the corrigendum before setting its counts, so an original PV of the same stembureau,
 attached or on its own, leaves out the fields its corrigendum filled in.
 
-The votes-cast and differences crops of N 10-2 are in `train` only: the 510b holds the recount of the gemeentelijk
-stembureau, which differs from what the stembureau wrote in about 5% of them, nearly always by 1 or 2.
+The crops labelled 0 of four Haarlem PVs are left out of `train`: a slash through a column of empty rows means 0 there,
+but looks like a 1 in the crop of one row.
 
 ## models
 

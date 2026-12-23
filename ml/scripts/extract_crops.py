@@ -2,15 +2,17 @@ import argparse
 import csv
 import json
 import logging
+import multiprocessing
 import re
 import zlib
 from collections import Counter
-from functools import lru_cache, partial
+from functools import cache, lru_cache, partial
 from pathlib import Path
 from typing import NamedTuple
 
 import cv2
 import numpy as np
+import torch
 from dvc import api
 from PIL import Image
 from pyeml_bindings import Eml510
@@ -19,6 +21,20 @@ from pypdf import PdfReader
 from file_import.utils.file_handler import build_xml_parser
 from mainsite.utils.utils import parallel_map
 from pv_ocr.management.commands.classify_pvs import collect_pdfs
+from pv_ocr.utils.field_areas import (
+    CANDIDATES_PER_TABLE,
+    COUNT_DETECTOR,
+    RIGHT_TABLE_SHARE,
+    ListPageTables,
+    count_names,
+    list_tables,
+    list_total,
+    multi_row_table_count,
+    number_tables,
+    table_count,
+    table_ranges,
+)
+from pv_ocr.utils.field_detector import FieldDetectionNetwork
 from pv_ocr.utils.ocr import letters_only, ocr, open_pdf, pdf_file, render_page
 from pv_ocr.utils.orientation import turn, upright
 from pv_ocr.utils.pv_classifier import (
@@ -30,7 +46,6 @@ from pv_ocr.utils.pv_toc import LIST_CONTENTS, PageContent
 from pv_ocr.utils.vote_tables import (
     BorderedTableDetector,
     Box,
-    CountFieldDetector,
     Detection,
     GrayColumnDetector,
     VoteAreaDetector,
@@ -55,19 +70,25 @@ CANDIDATE_DETECTORS = [BorderedTableDetector(), GrayColumnDetector(), GrayColumn
 
 Faint row lines can cut a table of digit boxes short. Digit boxes are the more specific, so they win a tie, as with a
 layout one row off, whose extra row falls past the last candidate."""
-COUNT_DETECTOR = CountFieldDetector()
-CANDIDATES_PER_TABLE = 25
+TOTAL_SUFFIX = "-total"
+"""Ends the name of the field of a list's total, `L<list>-total`, labelled with the 510b's `E.<list>`."""
+PDFS_PER_PROGRESS_LINE = 100
+"""How many PDFs come back between two progress lines."""
 MIN_PAGES_TO_COMPARE = 3
 """Candidate pages a PV needs before one is compared with the others."""
 MAX_SIZE_DEVIATION = 0.25
 """How much a candidate page's areas can be narrower, or lower or higher, than the PV's median. Wider can be another
 layout of the same PV: a list printed with wider boxes."""
+TOP_PADDING = 0.1
+"""As a share of the row's height, like the other paddings. Some digits start above their row."""
 BOTTOM_PADDING = 0.35
-"""Many write on the bottom line of a row, so digits run into the row below, by up to a third of a row; seldom above."""
+"""Many write on the bottom line of a row, so digits run into the row below, by up to a third of a row."""
 RIGHT_PADDING = 0.25
 """A vote can run over the right border of its table, into empty paper or the margin of the next table.
 
 A count ends at its label box, which is printed."""
+TOTAL_RIGHT_PADDING = 0.1
+"""Less than RIGHT_PADDING: a list's total runs over its thick border, seldom further."""
 
 COUNT_REASONS = {
     "A": "geldige stempassen",
@@ -96,7 +117,7 @@ CSV_FIELDS = [
     "width",
     "height",
 ]
-"""`x`…`height` are the area on the deskewed page, without the padding a saved crop adds."""
+"""`x`…`height` are the area on the page turned by `rotation` in `pages.csv`, without the padding a saved crop adds."""
 PAGE_CSV_FIELDS = [
     "pdf",
     "page",
@@ -111,7 +132,9 @@ PAGE_CSV_FIELDS = [
 ]
 """Each vote page detection ran on. `past_list` are rows found past the list's last candidate, and `missed` the fields
 in tables left out as short or counts not found: fields on the page without an area in `crops.csv`. `rotation` is the
-degrees `rotate` turned the upright page by to deskew it. `left_out` is why the page has no crops, if so."""
+degrees `rotate` turned the upright page by to deskew it: only the rule-based detectors deskew, on list pages; the field
+detector's crops come from the upright page, as the CRNN is trained on turned crops. `left_out` is why the page has no
+crops, if so."""
 
 
 def get_args():
@@ -123,7 +146,34 @@ def get_args():
     parser.add_argument("--glob", default="**/*.pdf", help="The PDFs in `dir` to crop, for a trial run")
     parser.add_argument("--debug", help="Write each page with the found areas drawn on it to this directory")
     parser.add_argument("--exclusions", help="The JSON-file of PVs and pages to leave out, each with its reason")
+    add_area_args(parser)
     return parser.parse_args()
+
+
+def add_area_args(parser: argparse.ArgumentParser):
+    parser.add_argument(
+        "--areas",
+        choices=["detector", "rules"],
+        default="detector",
+        help="Place the areas with the field detector, or with the rule-based detectors to compare",
+    )
+    parser.add_argument("--field-detector", default="data/models/field-detector", help="The field detector's directory")
+
+
+def field_detector_path(args: argparse.Namespace) -> Path | None:
+    """The directory of the field detector to place the areas with; None for the rule-based detectors."""
+    return Path(args.field_detector) if args.areas == "detector" else None
+
+
+@cache
+def field_detector(path: Path) -> FieldDetectionNetwork:
+    """The field detector, loaded once per worker process; on a GPU if there is one."""
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    # The workers already run in parallel, and more threads each only compete, also for the CPU's share of the work on
+    # a GPU.
+    if multiprocessing.parent_process():
+        torch.set_num_threads(1)
+    return FieldDetectionNetwork.load(path).to(device)
 
 
 def load_exclusions(path: Path) -> dict[str, dict]:
@@ -188,16 +238,32 @@ class Extraction(NamedTuple):
     pages: list[dict]  # a page CSV row per vote page
 
 
-class PageAreas(NamedTuple):
-    """The areas found on a page."""
+class ListPage(NamedTuple):
+    """The candidate tables found on a list page, before they are numbered."""
 
-    page: np.ndarray  # deskewed
-    areas: list[tuple[str, Box]]
-    tables: int  # candidate tables
+    page: np.ndarray  # deskewed by the rule-based detectors, else upright
+    tables: list[tuple[int, list[Box]]]  # column (0 left, 1 right) and rows, top to bottom
     rotation: float  # degrees the upright page was turned by to deskew it
     estimated: int  # tables whose right border was estimated
-    past_list: int  # rows found past the list's last candidate
+    total: Box | None  # the list's total
+
+
+class CountPage(NamedTuple):
+    """The counts found on a count page."""
+
+    page: np.ndarray  # upright
+    areas: list[tuple[str, Box]]
     missed: int  # counts not found
+
+
+class FoundPage(NamedTuple):
+    """A vote page as found, before its candidates are numbered."""
+
+    entry: dict  # of the TOC
+    model: str
+    counts: dict  # of the 510b it is labelled from
+    attached: bool  # part of an original PV attached to a corrigendum
+    found: ListPage | CountPage
 
 
 class Placement(NamedTuple):
@@ -210,41 +276,55 @@ class Placement(NamedTuple):
     tables: int
 
 
+def table_columns(detection: Detection) -> list[tuple[int, list[Box]]]:
+    """Each table with its column, 0 left and 1 right."""
+    # The right-hand table holds the next candidates, also when the left one is not found.
+    width = detection.page.shape[1]
+    return [(int(table[0][0] > RIGHT_TABLE_SHARE * width), table) for table in detection.tables]
+
+
 def candidate_areas(
-    gray: np.ndarray, tables: list[list[Box]], entry: dict, tables_before: int, counts: dict
+    tables: list[tuple[int, list[Box]]], entry: dict, tables_before: int, counts: dict
 ) -> tuple[list[tuple[str, Box]], int, int] | None:
     """The field and area of each candidate on the page, the number of rows numbered as candidates, and the number of
     tables; None when two tables were taken for one column, which would give their rows the same candidates."""
-    # The right-hand table holds the next candidates, also when the left one is not found.
-    columns = [int(table[0][0] > 0.6 * gray.shape[1]) for table in tables]
-    areas = []
-    for column, table in zip(columns, tables):
+    kept = []
+    for column, table in tables:
         before = (tables_before + column) * CANDIDATES_PER_TABLE
         # One row where the list has more candidates is the header row ("Stemmen"), found without the rows below.
         if len(table) == 1 and f"L{entry['list_number']}-{before + 2}" in counts:
             logger.info("Page %s: only a header row found for candidate %d on, left out", entry["page"], before + 1)
             continue
-        # A subtotal row can be taken for a 26th.
-        areas += [
-            (f"L{entry['list_number']}-{before + row}", area)
-            for row, area in enumerate(table[:CANDIDATES_PER_TABLE], 1)
-        ]
-    if len({field for field, _ in areas}) < len(areas):
+        kept.append((column, table))
+    if (numbered := number_tables(kept, tables_before)) is None:
         return None
+    areas = [(f"L{entry['list_number']}-{number}", area) for number, area in numbered]
     # Rows past the last candidate are empty.
-    return [(field, area) for field, area in areas if field in counts], len(areas), max(columns, default=-1) + 1
+    return [(field, area) for field, area in areas if field in counts], len(areas), table_count(tables)
 
 
-def short_tables(areas: list[tuple[str, Box]], list_number: int, counts: dict) -> dict[int, str]:
-    """The candidate tables on a page, by their index in the list, with fewer rows than the 510b has candidates left,
-    and how many. A missed row shifts the candidates below it, and a table started too low those of all its rows."""
+def list_starts_over(entry: dict, counts: dict, first: int) -> bool:
+    """Whether a list page starts its list over rather than carrying on from table `first`: where the list has no
+    candidates left to continue with, as a PV can hold a list twice."""
+    return (
+        PageContent(entry["content"]) == PageContent.CANDIDATE_VOTES
+        and f"L{entry['list_number']}-{first * CANDIDATES_PER_TABLE + 1}" not in counts
+    )
+
+
+def short_tables(
+    areas: list[tuple[str, Box]], list_number: int, counts: dict, tables: range
+) -> dict[int, tuple[int, int]]:
+    """The candidate tables of a page, by their index in the list, with fewer rows than the 510b has candidates left,
+    and how many rows were found and expected. `tables` are those the page can hold, so a table not found at all is
+    short too. A missed row shifts the candidates below it, and a table started too low those of all its rows."""
     candidates = sum(1 for field in counts if field.startswith(f"L{list_number}-"))
     rows = Counter(candidate_table(field) for field, _ in areas)
     short = {}
-    for table, found in sorted(rows.items()):
+    for table in tables:
         expected = min(CANDIDATES_PER_TABLE, candidates - table * CANDIDATES_PER_TABLE)
-        if found < expected:
-            short[table] = f"{found} of {expected} rows"
+        if rows[table] < expected:
+            short[table] = (rows[table], expected)
     return short
 
 
@@ -258,8 +338,9 @@ def off_size_pages(rows: list[dict]) -> dict[int, str]:
     pages, with why: their areas take in part of a box or row, or miss one."""
     sizes = {}
     for page in {row["page"] for row in rows if PageContent(row["content"]) in LIST_CONTENTS}:
-        areas = [row for row in rows if row["page"] == page]
-        sizes[page] = (np.median([row["width"] for row in areas]), np.median([row["height"] for row in areas]))
+        areas = [row for row in rows if row["page"] == page and not row["field"].endswith(TOTAL_SUFFIX)]
+        if areas:
+            sizes[page] = (np.median([row["width"] for row in areas]), np.median([row["height"] for row in areas]))
     if len(sizes) < MIN_PAGES_TO_COMPARE:
         return {}
     width, height = (np.median([size[i] for size in sizes.values()]) for i in (0, 1))
@@ -292,40 +373,81 @@ def pick_detection(found: list[Placement]) -> Placement:
     return max(fuller, key=lambda placement: placement.rows, default=best)
 
 
-def page_areas(gray: np.ndarray, entry: dict, tables_before: int, counts: dict, model: str) -> PageAreas:
-    """The field and area of each number on the page; no areas when the page doesn't match."""
-    content = PageContent(entry["content"])
-    if content in LIST_CONTENTS:
-        found = []
-        for detector in CANDIDATE_DETECTORS:
-            detection = detector.detect(gray)
-            if (result := candidate_areas(detection.page, detection.tables, entry, tables_before, counts)) is not None:
-                found.append(Placement(detector, detection, *result))
-        if not found:
-            logger.info("Page %s: two tables in one column", entry["page"])
-            return PageAreas(gray, [], 0, 0.0, 0, 0, 0)
-        best = pick_detection(found)
-        detection = best.detection
-        if detection.estimated:
-            logger.info("Page %s: right border estimated for %d table(s)", entry["page"], detection.estimated)
-        return PageAreas(
-            detection.page,
-            best.areas,
-            best.tables,
-            detection.rotation,
-            detection.estimated,
-            best.rows - len(best.areas),
-            0,
-        )
+class NumberedListPage(NamedTuple):
+    """The candidates of a list page, numbered."""
 
+    areas: list[tuple[str, Box]]  # of the candidates on the list, but for those in short tables
+    past_list: int  # rows numbered past the list's last candidate
+    short: dict[int, tuple[int, int]]  # the tables left out as short, with the rows found and expected
+    total: tuple[str, Box] | None  # the list's total
+
+
+def number_list_page(found: ListPage, entry: dict, tables: range, counts: dict) -> NumberedListPage:
+    """The candidates of a list page, numbered from the first of the `tables` it can hold; a table with fewer rows than
+    the list has candidates left is left out. The list's total is kept on its last page only."""
+    list_number = entry["list_number"]
+    numbered = candidate_areas(found.tables, entry, tables.start, counts)
+    if numbered is None:
+        logger.info("Page %s: two tables in one column", entry["page"])
+    areas, rows, _ = numbered or ([], 0, 0)
+    short = short_tables(areas, list_number, counts, tables) if areas else {}
+    for table, (found_rows, expected) in short.items():
+        logger.info(
+            "Page %s: %d of %d rows in table %d of the list, left out", entry["page"], found_rows, expected, table + 1
+        )
+    kept = [(field, area) for field, area in areas if candidate_table(field) not in short]
+    # The last page is the one after which the list has no candidates left.
+    total = None
+    if (
+        found.total
+        and f"E.{list_number}" in counts
+        and f"L{list_number}-{tables.stop * CANDIDATES_PER_TABLE + 1}" not in counts
+    ):
+        total = (f"L{list_number}{TOTAL_SUFFIX}", found.total)
+    return NumberedListPage(kept, rows - len(areas), short, total)
+
+
+def rules_list_page(gray: np.ndarray, entry: dict, tables_before: int, counts: dict) -> ListPage:
+    """The candidate tables the rule-based detectors find, of the detector numbering most candidates from
+    `tables_before` on; none when each took two tables for one column."""
+    found = []
+    for detector in CANDIDATE_DETECTORS:
+        detection = detector.detect(gray)
+        if (result := candidate_areas(table_columns(detection), entry, tables_before, counts)) is not None:
+            found.append(Placement(detector, detection, *result))
+    if not found:
+        logger.info("Page %s: two tables in one column", entry["page"])
+        return ListPage(gray, [], 0.0, 0, None)
+    detection = pick_detection(found).detection
+    if detection.estimated:
+        logger.info("Page %s: right border estimated for %d table(s)", entry["page"], detection.estimated)
+    return ListPage(detection.page, table_columns(detection), detection.rotation, detection.estimated, None)
+
+
+def detector_list_page(gray: np.ndarray, model: FieldDetectionNetwork) -> ListPage:
+    """The candidate tables and the list's total the field detector finds on the upright page, which is not deskewed:
+    nearly all scans lean by under a degree, and the CRNN is trained on crops turned by up to 3 degrees."""
+    fields = model.detect(gray)
+    return ListPage(gray, list_tables(fields, gray.shape[1]), 0.0, 0, list_total(fields))
+
+
+def count_page(gray: np.ndarray, entry: dict, counts: dict, model: str, detector: Path | None) -> CountPage:
+    """The counts of a count page that the 510b has, placed by the field detector, or by the rule-based one when
+    `detector` is None."""
+    content = PageContent(entry["content"])
     fields = count_fields(content, counts)
-    areas = COUNT_DETECTOR.detect(gray, fields, originals=model in PRINTED_ORIGINALS_MODELS)
+    if detector is None:
+        areas = COUNT_DETECTOR.detect(gray, fields, originals=model in PRINTED_ORIGINALS_MODELS)
+    else:
+        areas = [
+            (field, box) for field, box in count_names(gray, field_detector(detector).detect(gray)) if field in fields
+        ]
     # I and J differ in one word, méér or minder; one found alone may well be the other.
     if content == PageContent.DIFFERENCES and len(areas) < len(fields):
         areas = []
     if len(areas) < len(fields):
         logger.info("Page %s: counts %s not found", entry["page"], sorted(set(fields) - {field for field, _ in areas}))
-    return PageAreas(gray, areas, 0, 0.0, 0, 0, len(fields) - len(areas))
+    return CountPage(gray, areas, len(fields) - len(areas))
 
 
 def attached_model(gray: np.ndarray) -> str | None:
@@ -367,11 +489,15 @@ def extract(
     output: Path,
     debug: Path | None,
     blank_share: float,
+    detector: Path | None,
 ) -> Extraction:
     """Return the rows for the CSV of each number on the vote pages of the PDF, and of each vote page; write the
-    saved crops.
+    saved crops. `detector` is the field detector's directory, or None to place the areas with the rule-based
+    detectors.
 
-    `excluded_pages` are left out by reason, after detection, so a list continued on them keeps its table count."""
+    Every page is found before the candidates are numbered, so a page where a table was missed still advances its list
+    by as many tables as the others. `excluded_pages` are left out by reason, after detection, so a list continued on
+    them keeps its table count."""
     relative = pdf.relative_to(root).as_posix()
 
     def page_upright(image: Image.Image, page: int) -> np.ndarray:
@@ -399,10 +525,11 @@ def extract(
             logger.warning("%s: stembureau %s not in %s", relative, stembureau, eml.name)
             return Extraction([], [])
 
-        rows, pages, crops, skipped, list_tables = [], {}, [], [], {}
         # The model of an original PV attached to the corrigendum, from its first page on.
         attached = None
-        crop_dir = output / pdf.relative_to(root).with_suffix("")
+        # The rule-based detectors' pick of a layout needs `found_tables`: the tables found on each list's pages so far,
+        # by model, as an attached original starts its lists over.
+        found_tables, found_pages = {}, []
         with open_pdf(pdf_file(pdf)) as document:
             for entry in toc:
                 content = PageContent(entry["content"])
@@ -431,72 +558,93 @@ def extract(
                     # Skip it where it was also scanned on its own.
                     if any(pdf.parent.glob(f"*_{attached}_*_SB{stembureau}.pdf")):
                         break
-                    list_tables = {}
                 page_model, page_counts = (attached, original or counts) if attached else (model, counts)
-                # A list continues on the next page with its next table of candidates. A PV can also hold a list
-                # twice; a new list page starts over when the list has no more candidates to continue with.
-                tables_before = list_tables.get(list_number, 0)
-                if (
-                    content == PageContent.CANDIDATE_VOTES
-                    and f"L{list_number}-{tables_before * CANDIDATES_PER_TABLE + 1}" not in page_counts
-                ):
-                    tables_before = 0
-                gray, areas, tables, rotation, estimated, past_list, missed = page_areas(
-                    gray, entry, tables_before, page_counts, page_model
-                )
-                if list_number:
-                    list_tables[list_number] = tables_before + tables
-                page = pages[entry["page"]] = {
+                if content not in LIST_CONTENTS:
+                    found = count_page(gray, entry, page_counts, page_model, detector)
+                elif detector is None:
+                    key = (page_model, list_number)
+                    # The rule-based detectors pick the layout that numbers the most candidates, counting on from the
+                    # tables found on the pages before. The crops are numbered after this loop, by the most tables on
+                    # any page.
+                    tables_before = found_tables.get(key, 0)
+                    if list_starts_over(entry, page_counts, tables_before):
+                        tables_before = 0
+                    found = rules_list_page(gray, entry, tables_before, page_counts)
+                    found_tables[key] = tables_before + table_count(found.tables)
+                else:
+                    found = detector_list_page(gray, field_detector(detector))
+                found_pages.append(FoundPage(entry, page_model, page_counts, bool(attached), found))
+
+        # Tables are counted per model, as an attached original can have another layout.
+        list_pages = [found for found in found_pages if isinstance(found.found, ListPage)]
+        ranges = table_ranges(
+            [
+                ListPageTables(page.model, page.entry["list_number"], multi_row_table_count(page.found.tables))
+                for page in list_pages
+            ],
+            lambda index, first: list_starts_over(list_pages[index].entry, list_pages[index].counts, first),
+        )
+        page_tables = {page.entry["page"]: tables for page, tables in zip(list_pages, ranges)}
+        rows, pages, crops, skipped = [], {}, [], []
+        crop_dir = output / pdf.relative_to(root).with_suffix("")
+        for entry, page_model, page_counts, is_attached, found in found_pages:
+            content = PageContent(entry["content"])
+            list_number = entry.get("list_number")
+            gray, rotation = found.page, found.rotation if isinstance(found, ListPage) else 0.0
+            total, short = None, {}
+            if isinstance(found, CountPage):
+                areas, estimated, past_list, missed = found.areas, 0, 0, found.missed
+            else:
+                areas, past_list, short, total = number_list_page(found, entry, page_tables[entry["page"]], page_counts)
+                estimated, missed = found.estimated, sum(expected for _, expected in short.values())
+            page = pages[entry["page"]] = {
+                "pdf": relative,
+                "page": entry["page"],
+                "model": page_model,
+                "content": entry["content"],
+                "areas": len(areas),
+                "past_list": past_list,
+                "missed": missed,
+                "rotation": round(rotation, 3),
+                "estimated": estimated,
+                "left_out": "" if areas else "short tables" if short else "no areas found",
+            }
+            if not areas:
+                skipped.append(entry["page"])
+                continue
+            if total:
+                areas.append(total)
+                page["areas"] += 1
+            if debug:
+                cv2.imwrite(str(debug / f"{pdf.stem}_p{entry['page']}.png"), draw(gray, areas))
+            for field, (x, y, w, h) in areas:
+                path = crop_dir / f"p{entry['page']}_{field}.png"
+                is_total = field.endswith(TOTAL_SUFFIX)
+                right_padding = TOTAL_RIGHT_PADDING if is_total else RIGHT_PADDING if content in LIST_CONTENTS else 0
+                # A list's total is labelled with its count in the 510b.
+                count = f"E.{list_number}" if is_total else field
+                row = {
+                    "path": path.relative_to(output).as_posix(),
                     "pdf": relative,
-                    "page": entry["page"],
                     "model": page_model,
+                    "page": entry["page"],
                     "content": entry["content"],
-                    "areas": len(areas),
-                    "past_list": past_list,
-                    "missed": missed,
-                    "rotation": round(rotation, 3),
-                    "estimated": estimated,
-                    "left_out": "" if areas else "no areas found",
+                    "field": field,
+                    "label": page_counts[count],
+                    "blank": is_blank(gray[y : y + h, x : x + w]),
+                    "changed": "" if original is None or is_attached else counts[count] != original.get(count),
+                    "x": x,
+                    "y": y,
+                    "width": w,
+                    "height": h,
                 }
-                if not areas:
-                    skipped.append(entry["page"])
-                    continue
-                if content in LIST_CONTENTS and (short := short_tables(areas, list_number, page_counts)):
-                    for table, reason in short.items():
-                        logger.info("Page %s: %s in table %d of the list, left out", entry["page"], reason, table + 1)
-                    kept = [(field, area) for field, area in areas if candidate_table(field) not in short]
-                    page["areas"], page["missed"] = len(kept), len(areas) - len(kept)
-                    areas = kept
-                    if not areas:
-                        page["left_out"] = "short tables"
-                        skipped.append(entry["page"])
-                        continue
-                if debug:
-                    cv2.imwrite(str(debug / f"{pdf.stem}_p{entry['page']}.png"), draw(gray, areas))
-                for field, (x, y, w, h) in areas:
-                    path = crop_dir / f"p{entry['page']}_{field}.png"
-                    right = x + w + (round(RIGHT_PADDING * h) if content in LIST_CONTENTS else 0)
-                    row = {
-                        "path": path.relative_to(output).as_posix(),
-                        "pdf": relative,
-                        "model": page_model,
-                        "page": entry["page"],
-                        "content": entry["content"],
-                        "field": field,
-                        "label": page_counts[field],
-                        "blank": is_blank(gray[y : y + h, x : x + w]),
-                        "changed": "" if original is None or attached else counts[field] != original.get(field),
-                        "x": x,
-                        "y": y,
-                        "width": w,
-                        "height": h,
-                    }
-                    # What a reader should read: nothing where the field is blank.
-                    row["text"] = "" if row["blank"] else str(row["label"])
-                    row["saved"] = is_saved(row, blank_share)
-                    rows.append(row)
-                    if row["saved"]:
-                        crops.append((path, gray[y : y + h + round(BOTTOM_PADDING * h), x:right]))
+                # What a reader should read: nothing where the field is blank.
+                row["text"] = "" if row["blank"] else str(row["label"])
+                row["saved"] = is_saved(row, blank_share)
+                rows.append(row)
+                if row["saved"]:
+                    top, bottom = max(0, y - round(TOP_PADDING * h)), y + h + round(BOTTOM_PADDING * h)
+                    crops.append((path, gray[top:bottom, x : x + w + round(right_padding * h)]))
         if off := off_size_pages(rows) | (excluded_pages or {}):
             for page, reason in sorted(off.items()):
                 logger.info("Page %s: %s, left out", page, reason)
@@ -544,9 +692,16 @@ def main():
             pdfs.append(pdf)
     output.mkdir(parents=True, exist_ok=True)
 
-    with parallel_map(params["jobs"]) as run:
+    with parallel_map(params["jobs"], preload=("torch",)) as run:
         found = run(
-            partial(extract, root=root, output=output, debug=debug, blank_share=params["extract_crops"]["blank"]),
+            partial(
+                extract,
+                root=root,
+                output=output,
+                debug=debug,
+                blank_share=params["extract_crops"]["blank"],
+                detector=field_detector_path(args),
+            ),
             pdfs,
             [tocs.get(pdf.relative_to(root).as_posix()) for pdf in pdfs],
             [orientations.get(pdf.relative_to(root).as_posix()) for pdf in pdfs],
@@ -565,7 +720,9 @@ def main():
             pages_writer = csv.DictWriter(pages_file, PAGE_CSV_FIELDS)
             crops_writer.writeheader()
             pages_writer.writeheader()
-            for rows, pages in found:
+            for done, (rows, pages) in enumerate(found, 1):
+                if done % PDFS_PER_PROGRESS_LINE == 0 or done == len(pdfs):
+                    logger.info("%d of %d PDFs", done, len(pdfs))
                 crops_writer.writerows(rows)
                 pages_writer.writerows(pages)
 

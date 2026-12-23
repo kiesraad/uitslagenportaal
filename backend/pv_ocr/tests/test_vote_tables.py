@@ -489,6 +489,37 @@ def test_in_order_drops_a_field_read_out_of_order():
     assert [(field, line.top) for field, line in in_order(candidates, fields)] == [("A", 670), ("B", 760), ("D", 900)]
 
 
+def test_count_field_detector_detect_keeps_the_asked_fields_in_their_order():
+    lines = [("D", Line(1020, 40, 720, None)), ("Z", Line(920, 40, 720, None)), ("A", Line(820, 40, 720, None))]
+
+    with mock.patch.object(CountFieldDetector, "description_lines", return_value=lines):
+        areas = CountFieldDetector().detect(blank_page(), ["A", "B", "D"])
+
+    assert [field for field, _ in areas] == ["A", "D"]
+
+
+def description_lines_of(first_mode: Line, second_mode: Line) -> list[tuple[str, Line]]:
+    """The description lines when each segmentation mode reads field A on one line."""
+    read = dict(zip(CountFieldDetector.PAGE_SEGMENTATION_MODES, ([("A", first_mode)], [("A", second_mode)])))
+    with mock.patch.object(CountFieldDetector, "read_lines", side_effect=lambda part, mode: read[mode]):
+        return CountFieldDetector().description_lines(blank_page())
+
+
+@pytest.mark.parametrize("lefts", [(700, 720), (720, 700)])
+def test_count_field_detector_keeps_the_rightmost_start_of_a_line_both_modes_read(lefts):
+    first_left, second_left = lefts
+
+    lines = description_lines_of(Line(820, 40, first_left, None), Line(820 + HEIGHT // 200, 40, second_left, None))
+
+    assert [(field, line.description_left) for field, line in lines] == [("A", 720)]
+
+
+def test_count_field_detector_keeps_both_lines_of_a_field_further_apart():
+    first, second = Line(820, 40, 720, None), Line(820 + HEIGHT // 50, 40, 720, None)
+
+    assert description_lines_of(first, second) == [("A", first), ("A", second)]
+
+
 def test_count_field_detector_ends_the_area_at_the_label_box():
     page = blank_page()
     # A gray A box and a black D box, with the descriptions starting right of them.

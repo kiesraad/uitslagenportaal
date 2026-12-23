@@ -113,24 +113,27 @@ directory. `docker compose exec ml dvc pull` fetches it, about 9 GB for the test
 
 `ml/dvc.yaml` defines the stages, each rerun only when its dependencies or params changed; paths are in `ml/data/`:
 
-| Stage                     | Reads                                             | Writes                                 |
-|---------------------------|---------------------------------------------------|----------------------------------------|
-| `toc`                     | `testdata/`, the TOC code                         | `tocs.json`                            |
-| `orientations`            | `testdata/`, `tocs.json`                          | `orientations.json`                    |
-| `extract_crops`           | `testdata/`, `tocs.json`, `orientations.json`     | `crops/`                               |
-| `split`                   | `crops/`                                          | `split/`                               |
-| `train_hf`                | `split/`, `crops/`                                | `models/<name>/`                       |
-| `train_crnn_<variant>`    | `split/`, `crops/`                                | `models/crnn-<variant>/`               |
-| `attention_maps`          | `models/crnn-attention/`, `split/validate.csv`    | `evaluation/crnn-attention/attention/` |
-| `evaluate_readers@<name>` | `split/test.csv`, `crops/`, the reader code       | `evaluation/<name>/`                   |
-| `evaluate_trained@<name>` | as `evaluate_readers`, and the model in `models/` | `evaluation/<name>/`                   |
+| Stage                     | Reads                                                                   | Writes                                 |
+|---------------------------|-------------------------------------------------------------------------|----------------------------------------|
+| `toc`                     | `testdata/`, the TOC code                                               | `tocs.json`                            |
+| `orientations`            | `testdata/`, `tocs.json`                                                | `orientations.json`                    |
+| `train_field_detector`    | `field-labels/`                                                         | `models/field-detector/`               |
+| `extract_crops`           | `testdata/`, `tocs.json`, `orientations.json`, `models/field-detector/` | `crops/`                               |
+| `split`                   | `crops/`                                                                | `split/`                               |
+| `train_hf`                | `split/`, `crops/`                                                      | `models/<name>/`                       |
+| `train_crnn_<variant>`    | `split/`, `crops/`                                                      | `models/crnn-<variant>/`               |
+| `attention_maps`          | `models/crnn-attention/`, `split/validate.csv`                          | `evaluation/crnn-attention/attention/` |
+| `evaluate_readers@<name>` | `split/test.csv`, `crops/`, the reader code                             | `evaluation/<name>/`                   |
+| `evaluate_trained@<name>` | as `evaluate_readers`, and the model in `models/`                       | `evaluation/<name>/`                   |
 
 `toc` is a full table-of-contents pass over the test set; it depends on `pv_toc.py` and `pv_classifier.py` in the
 backend, so changing those reruns it. `orientations` stores the rotation of each page `extract_crops` reads, found
 with Tesseract's orientation detection (`pv_ocr/utils/orientation.py`). That takes about a third of the time of
 `extract_crops`, and doesn't depend on the detectors in `vote_tables.py`, so changing those reruns only
-`extract_crops` and `split`. `ml/params.yaml` holds the params, such as `jobs`, the number of worker processes; no
-stage depends on it, so changing it reruns nothing.
+`extract_crops` and `split`. `extract_crops` places the areas with the field detector, which `train_field_detector`
+trains on `field-labels/`. That is a fixed set tracked with `dvc add`, not a stage, so the detector is not trained on
+its own output (see [field-labels](../ml/data/README.md#field-labels)). `ml/params.yaml` holds the params, such as
+`jobs`, the number of worker processes; no stage depends on it, so changing it reruns nothing.
 
 The stages after `split` read `crops/` but depend on `split/` alone. Each split CSV holds the md5 of every crop it
 lists, so a change to the crop images reaches them through `split/`, and DVC checks the 283k crops only for `split`.

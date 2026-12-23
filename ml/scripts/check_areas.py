@@ -9,7 +9,7 @@ import cv2
 from dvc import api
 
 from mainsite.utils.utils import parallel_map
-from scripts.extract_crops import extract
+from scripts.extract_crops import TOTAL_SUFFIX, add_area_args, extract, field_detector_path
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +27,7 @@ def get_args():
     parser.add_argument("--approve", nargs="+", default=[], metavar="PDF#PAGE", help="Store the areas found now")
     parser.add_argument("--item", help="The #608 item of the pages `--approve` adds")
     parser.add_argument("--note", default="", help="What the pages `--approve` adds show")
+    add_area_args(parser)
     return parser.parse_args()
 
 
@@ -40,7 +41,8 @@ def iou(a: list[int], b: list[int]) -> float:
 def page_failures(approved: dict[str, list[int]], found: dict[str, list[int]]) -> list[str]:
     """What differs between the approved and the found areas of a page; nothing when they match."""
     failures = [f"{field} missing" for field in approved.keys() - found.keys()]
-    failures += [f"{field} extra" for field in found.keys() - approved.keys()]
+    # Pages approved with the rule-based detectors have no list totals.
+    failures += [f"{field} extra" for field in found.keys() - approved.keys() if not field.endswith(TOTAL_SUFFIX)]
     failures += [
         f"{field} IoU {overlap:.2f}"
         for field in approved.keys() & found.keys()
@@ -67,11 +69,18 @@ def main():
     orientations = json.loads(Path(args.orientations).read_text())
     pdfs = sorted({check["pdf"] for check in keyed.values()})
     debug = Path(args.debug) if args.debug else None
-    with tempfile.TemporaryDirectory() as output, parallel_map(params["jobs"]) as run:
+    with tempfile.TemporaryDirectory() as output, parallel_map(params["jobs"], preload=("torch",)) as run:
         if debug:
             debug.mkdir(parents=True, exist_ok=True)
         found_rows = run(
-            partial(extract, root=root, output=Path(output), debug=debug, blank_share=0.0),
+            partial(
+                extract,
+                root=root,
+                output=Path(output),
+                debug=debug,
+                blank_share=0.0,
+                detector=field_detector_path(args),
+            ),
             [root / pdf for pdf in pdfs],
             [tocs.get(pdf) for pdf in pdfs],
             [orientations.get(pdf) for pdf in pdfs],

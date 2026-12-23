@@ -21,8 +21,14 @@ from torchvision.transforms import v2
 
 from pv_ocr.utils.field_detector import FIELD_CLASSES, MIN_FIELD_SCORE, FieldDetectionNetwork, page_tensor
 from scripts.augment import SCALE_RANGE, blur_and_add_noise, fade_ink, paper_level, rotate_page
-from scripts.tracking import discard_stale_checkpoints, set_experiment, set_tags, stop_requested
-from scripts.train_crnn import log_metrics, save_checkpoint
+from scripts.tracking import (
+    discard_stale_checkpoints,
+    log_metrics,
+    save_checkpoint,
+    set_experiment,
+    set_tags,
+    stop_requested,
+)
 
 EXPERIMENT = "field-detector-training"
 CHECKPOINT_ROOT = Path("data/train-checkpoints")

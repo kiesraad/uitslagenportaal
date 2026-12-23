@@ -9,10 +9,11 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 
+from pv_ocr.utils.field_areas import CANDIDATES_PER_TABLE
 from pv_ocr.utils.ocr import DPI
 from pv_ocr.utils.pv_toc import LIST_CONTENTS, PageContent
 from pv_ocr.utils.vote_tables import BLACK, Box, runs
-from scripts.extract_crops import CANDIDATES_PER_TABLE, PRINTED_ORIGINALS_MODELS, candidate_table
+from scripts.extract_crops import PRINTED_ORIGINALS_MODELS, candidate_table
 from scripts.label_checks import page_failures
 
 
