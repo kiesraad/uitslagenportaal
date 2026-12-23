@@ -91,7 +91,6 @@ stages:
     - data/split
     - scripts/train_crnn.py
     - scripts/augment.py
-    - scripts/augment_borders.py
     - scripts/tracking.py
     - scripts/ocr_models.py
     - ../backend/pv_ocr/readers/__init__.py
@@ -110,7 +109,6 @@ stages:
     - data/split
     - scripts/train_crnn.py
     - scripts/augment.py
-    - scripts/augment_borders.py
     - scripts/tracking.py
     - scripts/ocr_models.py
     - ../backend/pv_ocr/readers/__init__.py

@@ -623,10 +623,6 @@ stages:
       hash: md5
       md5: 8c8aa42b7507d43705fc74b9ab205bdb
       size: 6961
-    - path: scripts/augment_borders.py
-      hash: md5
-      md5: 1a2f6d863586ae9e26e3024ecd02ef72
-      size: 6850
     - path: scripts/ocr_models.py
       hash: md5
       md5: be8398a71b27a57d238fd2ad7bb05419
@@ -637,8 +633,8 @@ stages:
       size: 3895
     - path: scripts/train_crnn.py
       hash: md5
-      md5: d58cc1e2c494e7318c570512e654300d
-      size: 17748
+      md5: 2c51ee271d0b62bd98be4e010981da65
+      size: 17098
     params:
       params.yaml:
         evaluate.macro-min-crops: 200
@@ -652,8 +648,6 @@ stages:
           gradient-clip: 5.0
           ema-decay: 0.999
           long-weight: 2.0
-          border-chance: 0
-          stretch-chance: 0
           random-seed: 0
         train_crnn.variants.crnn-attention:
           height-pooling: attention

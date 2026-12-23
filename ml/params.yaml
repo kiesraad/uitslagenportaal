@@ -41,9 +41,6 @@ train_crnn:
     ema-decay: 0.999
     # How much more often a crop with 3 or 4 digits is drawn than a shorter one.
     long-weight: 2.0
-    # The chances an augmented crop gets drawn cell borders, and its writing stretched towards the box's height.
-    border-chance: 0
-    stretch-chance: 0
     random-seed: 0
   # Each has a `train_crnn_<variant>` stage, writing `data/models/crnn-<variant>`; `height-pooling` is `attention` or
   # `flatten`.
