@@ -79,12 +79,16 @@ MIN_PAGES_TO_COMPARE = 3
 MAX_SIZE_DEVIATION = 0.25
 """How much a candidate page's areas can be narrower, or lower or higher, than the PV's median. Wider can be another
 layout of the same PV: a list printed with wider boxes."""
+TOP_PADDING = 0.1
+"""As a share of the row's height, like the other paddings. Some digits start above their row."""
 BOTTOM_PADDING = 0.35
-"""Many write on the bottom line of a row, so digits run into the row below, by up to a third of a row; seldom above."""
+"""Many write on the bottom line of a row, so digits run into the row below, by up to a third of a row."""
 RIGHT_PADDING = 0.25
 """A vote can run over the right border of its table, into empty paper or the margin of the next table.
 
 A count ends at its label box, which is printed."""
+TOTAL_RIGHT_PADDING = 0.1
+"""Less than RIGHT_PADDING: a list's total runs over its thick border, seldom further."""
 
 COUNT_REASONS = {
     "A": "geldige stempassen",
@@ -616,7 +620,7 @@ def extract(
             for field, (x, y, w, h) in areas:
                 path = crop_dir / f"p{entry['page']}_{field}.png"
                 is_total = field.endswith(TOTAL_SUFFIX)
-                right = x + w + (round(RIGHT_PADDING * h) if content in LIST_CONTENTS and not is_total else 0)
+                right_padding = TOTAL_RIGHT_PADDING if is_total else RIGHT_PADDING if content in LIST_CONTENTS else 0
                 # A list's total is labelled with its count in the 510b.
                 count = f"E.{list_number}" if is_total else field
                 row = {
@@ -639,7 +643,8 @@ def extract(
                 row["saved"] = is_saved(row, blank_share)
                 rows.append(row)
                 if row["saved"]:
-                    crops.append((path, gray[y : y + h + round(BOTTOM_PADDING * h), x:right]))
+                    top, bottom = max(0, y - round(TOP_PADDING * h)), y + h + round(BOTTOM_PADDING * h)
+                    crops.append((path, gray[top:bottom, x : x + w + round(right_padding * h)]))
         if off := off_size_pages(rows) | (excluded_pages or {}):
             for page, reason in sorted(off.items()):
                 logger.info("Page %s: %s, left out", page, reason)

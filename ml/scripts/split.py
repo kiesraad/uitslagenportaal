@@ -15,6 +15,9 @@ SPLITS = ("train", "validate", "test")
 CENTRALLY_COUNTED_MODELS = {"N10-2"}
 """Models left out of every split: with centrale stemopneming the stembureau enters nothing in the tally software, so
 the 510b holds the count of the gemeentelijk stembureau, not what is written."""
+STRUCK_COLUMN_PVS = {f"GR2026/0392-haarlem/GR2026_Na31-2-B1_0392-haarlem_SB{number}.pdf" for number in (6, 26, 38, 45)}
+"""PVs with a slash through a column of empty rows, meaning 0. In the crop of one row it looks like a 1, so their crops
+labelled 0 are left out of training."""
 SPLIT_CSV_FIELDS = CSV_FIELDS + ["md5"]
 """The columns of `crops.csv` and each crop's md5, so the split changes when a crop image it lists does."""
 
@@ -113,6 +116,7 @@ def main():
         split: [row for row in split_rows if row["model"] not in CENTRALLY_COUNTED_MODELS]
         for split, split_rows in splits.items()
     }
+    splits["train"] = [row for row in splits["train"] if row["pdf"] not in STRUCK_COLUMN_PVS or row["label"] != "0"]
 
     for row in (row for selected in splits.values() for row in selected):
         with (Path(args.crops) / row["path"]).open("rb") as file:

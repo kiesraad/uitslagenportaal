@@ -108,8 +108,9 @@ corrigendum, `changed` says whether the count differs from the `_origineel`. `te
 `""` for a blank crop, else the label, also where 0 is written as a dash, so a reader learns to tell nothing written
 from a written 0. With centrale stemopneming (N 10-2) the stembureau enters nothing in the tally software, so the 510b 
 holds the count of the gemeentelijk stembureau rather than what is written; split leaves N 10-2 out. A crop covers
-its row or field, and a third of its height below it, as many write on the bottom line; part of a neighbouring number
-can show at the top or bottom.
+its row or field, a tenth of its height above it and a third below it, as many write on the bottom line; part of a
+neighbouring number can show at the top or bottom. A candidate's crop also takes in a quarter of its height at the
+right, and a list total's a tenth.
 
 `crops.csv` lists every crop found, but only the ones with `saved` true are on disk, as many would go unused: the
 changed crops of a corrigendum, the written crops of the other models, and a share of their blank ones, `extract_crops.blank`
@@ -269,8 +270,8 @@ kept. Where the counts are equal, or there is a single 510b, the first 510b may 
 gemeentelijk stembureau made the corrigendum before setting its counts, so an original PV of the same stembureau,
 attached or on its own, leaves out the fields its corrigendum filled in.
 
-The votes-cast and differences crops of N 10-2 are in `train` only: the 510b holds the recount of the gemeentelijk
-stembureau, which differs from what the stembureau wrote in about 5% of them, nearly always by 1 or 2.
+The crops labelled 0 of four Haarlem PVs are left out of `train`: a slash through a column of empty rows means 0 there,
+but looks like a 1 in the crop of one row.
 
 ## models
 

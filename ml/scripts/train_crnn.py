@@ -27,6 +27,7 @@ from pv_ocr.readers.crnn import (
     text_log_probability,
 )
 from scripts.augment import AUGMENT_CHANCE, augment
+from scripts.augment_borders import augment_borders
 from scripts.ocr_models import OCR_MODELS
 from scripts.tracking import (
     discard_stale_checkpoints,
@@ -61,10 +62,19 @@ def get_args():
 class Crops(torch.utils.data.Dataset):
     """The crops of a split, preprocessed, with their `text`; `augmented` with another crop at random as neighbour."""
 
-    def __init__(self, crops_csv: Path, crops: Path, augmented: bool = False):
+    def __init__(
+        self,
+        crops_csv: Path,
+        crops: Path,
+        augmented: bool = False,
+        border_chance: float = 0,
+        stretch_chance: float = 0,
+    ):
         self.rows = list(csv.DictReader(crops_csv.open()))
         self.crops = crops
         self.augmented = augmented
+        self.border_chance = border_chance
+        self.stretch_chance = stretch_chance
 
     def __len__(self):
         return len(self.rows)
@@ -86,6 +96,9 @@ class Crops(torch.utils.data.Dataset):
             # Seeded from torch's generator, which the DataLoader seeds per worker and epoch.
             rng = np.random.default_rng(int(torch.randint(2**62, ())))
             if rng.random() < AUGMENT_CHANCE:
+                # Stretching a blank crop would enlarge the writing of the row below into a digit.
+                stretch_chance = self.stretch_chance if self.rows[index]["text"] else 0
+                image = augment_borders(image, rng, self.border_chance, stretch_chance)
                 image = augment(image, self.load_image(int(rng.integers(len(self)))), rng)
         return normalise_crop(Image.fromarray(image)), self.rows[index]["text"]
 
@@ -222,7 +235,13 @@ def train(config: dict, name: str, split: Path, crops: Path, output: Path, jobs:
     # For the initial weights; each epoch seeds again.
     torch.manual_seed(config["random-seed"])
 
-    train_set = Crops(split / "train.csv", crops, augmented=True)
+    train_set = Crops(
+        split / "train.csv",
+        crops,
+        augmented=True,
+        border_chance=config["border-chance"],
+        stretch_chance=config["stretch-chance"],
+    )
     # Longer numbers are rarer, and a wrong digit in them costs more.
     weights = [config["long-weight"] if len(row["text"]) >= 3 else 1.0 for row in train_set.rows]
     batches = WidthSortedBatchSampler(train_set.aspect_ratios(), weights, config["batch-size"])
